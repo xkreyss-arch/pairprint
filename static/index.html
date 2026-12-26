@@ -6,79 +6,158 @@
 <title>Pairprint — check before you swap</title>
 <meta name="description" content="Check before you swap: Pairprint prices a confidential NEAR Intents swap with live 1Click dry quotes, gives a plain-language verdict on how easily an observer can pair your deposit with your payout, and prices a fix you can download as a checklist.">
 <!-- No third-party requests: a privacy tool should not phone a font CDN.
-     Local font names are used when present, with system fallbacks. -->
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%231B2A30'/%3E%3Cpath d='M8 16 L24 16' stroke='%23D95F45' stroke-width='3'/%3E%3Ccircle cx='8' cy='16' r='4' fill='%23E9ECE8'/%3E%3Ccircle cx='24' cy='16' r='4' fill='%23D95F45'/%3E%3C/svg%3E">
+     The system font stack is the design; hierarchy comes from size,
+     weight and tracking, not from a downloaded face. -->
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2310161A'/%3E%3Cpath d='M9 16 L23 16' stroke='%23C6362B' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='9' cy='16' r='3.5' fill='%23FAFAF8'/%3E%3Ccircle cx='23' cy='16' r='3.5' fill='%23C6362B'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="masthead">
-  <h1>Pairprint</h1>
-  <p class="tagline">Check before you swap: can an observer pair your
-  deposit with your payout?</p>
+<header class="topbar">
+  <div class="topbar-inner">
+    <p class="wordmark">
+      <svg class="pair-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#10161A"/><path d="M9 16 L23 16" stroke="#C6362B" stroke-width="3" stroke-linecap="round"/><circle cx="9" cy="16" r="3.5" fill="#FAFAF8"/><circle cx="23" cy="16" r="3.5" fill="#C6362B"/></svg>
+      Pairprint
+    </p>
+    <nav class="topnav" aria-label="Sections">
+      <a href="#explore">Explore</a>
+      <a href="#method">Method</a>
+    </nav>
+  </div>
 </header>
 
 <main>
-  <section class="check-bar" aria-label="Check this swap">
+  <div class="masthead">
+    <h1>Can an observer pair this swap?</h1>
+  </div>
+
+  <section class="check-bar" id="check" aria-label="Check this swap">
    <div class="check-grid">
     <div class="check-field check-pair">
-      <label for="pair">Pair</label>
+      <label class="sr-only" for="pair">Pair</label>
       <select id="pair"></select>
     </div>
     <div class="check-field check-amount">
-      <label for="amount">Amount <span id="amount-unit" class="unit"></span></label>
-      <input id="amount" type="number" min="0" step="any" value="0.1" inputmode="decimal">
+      <label class="sr-only" for="amount">Amount <span id="amount-unit" class="unit"></span></label>
+      <input id="amount" type="number" min="0" step="any" value="0.1" inputmode="decimal" aria-label="Amount">
     </div>
     <fieldset class="check-field check-mode">
-      <legend>Mode</legend>
-      <label class="radio"><input type="radio" name="mode" value="public"> Public</label>
-      <label class="radio"><input type="radio" name="mode" value="basic" checked> Basic</label>
-      <label class="radio"><input type="radio" name="mode" value="advanced"> Advanced</label>
+      <legend class="sr-only">Mode</legend>
+      <div class="segmented">
+        <label class="radio"><input type="radio" name="mode" value="public"><span>Public</span></label>
+        <label class="radio"><input type="radio" name="mode" value="basic" checked><span>Basic</span></label>
+        <label class="radio"><input type="radio" name="mode" value="advanced"><span>Advanced</span></label>
+      </div>
     </fieldset>
     <div class="check-field check-reuse">
-      <label for="reuse">Destination address</label>
-      <select id="reuse">
-        <option value="fresh" selected>Fresh, never used</option>
-        <option value="reused">Used publicly before</option>
-        <option value="known">Publicly known as yours</option>
+      <label class="sr-only" for="reuse">Destination address</label>
+      <select id="reuse" aria-label="Destination address">
+        <option value="fresh" selected>Fresh</option>
+        <option value="reused">Used publicly</option>
+        <option value="known">Known as yours</option>
       </select>
     </div>
     <div class="check-field check-go">
       <button id="analyze" type="button">Check this swap</button>
     </div>
    </div>
-    <p id="analyze-status" class="status check-status" role="status"></p>
+    <p id="analyze-status" class="status check-status sr-only" role="status"></p>
     <p id="confidential-banner" class="banner check-banner" hidden>
-      Confidential modes are not configured on this deployment, so only
-      the public quote is live and every plan below is a public-mode
-      plan. Nothing here recommends a mode this deployment cannot price.
+      Confidential modes aren't configured here — public quote and
+      plans only.
     </p>
   </section>
 
   <div class="verdict-fix">
     <section class="verdict" aria-label="Verdict">
       <div class="verdict-top">
-        <div id="stamp" class="stamp" aria-live="polite">Waiting for live quotes</div>
+        <span id="stamp" class="stamp" aria-live="polite">Waiting for live quotes</span>
+        <p id="verdict-sentence" class="verdict-sentence"></p>
       </div>
+      <p class="li-number"><span id="verdict-li">–</span><span class="li-scale">/100</span></p>
+
+      <!-- The observer diagram: public deposit -> confidential middle
+           -> candidate payouts. The thick thread is your pairing; its
+           weight and colour carry the LI. Candidate dots are the
+           competing payouts in your time window. -->
+      <svg id="observer-diagram" viewBox="0 0 560 260" role="img"
+           aria-label="Diagram: your public deposit passes through the confidential middle to your public payout, among candidate payouts an observer must choose from">
+        <defs>
+          <pattern id="veil" width="7" height="7" patternUnits="userSpaceOnUse">
+            <rect width="7" height="7" fill="#10161A" opacity="0.06"/>
+            <path d="M0 7 L7 0" stroke="#10161A" stroke-width="1.6" opacity="0.35"/>
+          </pattern>
+        </defs>
+        <!-- observer eye + sight lines to the public ends -->
+        <g class="diagram-eye" aria-hidden="true">
+          <path d="M252 30 Q280 8 308 30 Q280 52 252 30 Z" fill="none" stroke="#5A6560" stroke-width="2.4"/>
+          <circle cx="280" cy="30" r="7" fill="#10161A"/>
+          <path d="M258 40 L86 122" fill="none" stroke="#5A6560" stroke-width="1.4" stroke-dasharray="3 6" opacity="0.55"/>
+          <path d="M302 40 L452 122" fill="none" stroke="#5A6560" stroke-width="1.4" stroke-dasharray="3 6" opacity="0.55"/>
+        </g>
+        <!-- candidate threads (centre -> each candidate payout) -->
+        <g fill="none" stroke="#96650A" stroke-width="2.2" stroke-dasharray="6 5">
+          <path class="thread-candidate" data-i="0" d="M330 140 C 390 140, 392 36, 452 36"/>
+          <path class="thread-candidate" data-i="1" d="M330 140 C 390 140, 392 71, 452 71"/>
+          <path class="thread-candidate" data-i="2" d="M330 140 C 390 140, 392 105, 452 105"/>
+          <path class="thread-candidate" data-i="4" d="M330 140 C 390 140, 392 175, 452 175"/>
+          <path class="thread-candidate" data-i="5" d="M330 140 C 390 140, 392 209, 452 209"/>
+          <path class="thread-candidate" data-i="6" d="M330 140 C 390 140, 392 244, 452 244"/>
+        </g>
+        <!-- deposit -> middle -->
+        <path id="thread-in" d="M84 140 L230 140" fill="none" stroke="#10161A" stroke-width="4" stroke-linecap="round"/>
+        <!-- middle -> your payout: the pairing thread -->
+        <path id="thread-main" d="M330 140 L452 140" fill="none" stroke="#A96F0A" stroke-width="4" stroke-linecap="round"/>
+        <!-- confidential middle -->
+        <rect id="diagram-center" x="230" y="76" width="100" height="128" rx="16"
+              fill="#FAFAF8" stroke="#10161A" stroke-width="2.4" stroke-dasharray="7 5"/>
+        <rect id="diagram-veil" x="230" y="76" width="100" height="128" rx="16" fill="url(#veil)"/>
+        <text id="diagram-mode" x="280" y="148" text-anchor="middle"
+              font-size="24" font-weight="700" fill="#10161A">basic</text>
+        <!-- deposit end -->
+        <circle cx="70" cy="140" r="14" fill="#FFFFFF" stroke="#10161A" stroke-width="4"/>
+        <text x="70" y="184" text-anchor="middle" font-size="20" font-weight="600" fill="#5A6560">public deposit</text>
+        <!-- candidate payout dots; index 3 is yours -->
+        <g>
+          <circle class="candidate-dot" data-i="0" cx="452" cy="36" r="8" fill="#C98F1B" stroke="#8A5E08" stroke-width="1.5"/>
+          <circle class="candidate-dot" data-i="1" cx="452" cy="71" r="8" fill="#C98F1B" stroke="#8A5E08" stroke-width="1.5"/>
+          <circle class="candidate-dot" data-i="2" cx="452" cy="105" r="8" fill="#C98F1B" stroke="#8A5E08" stroke-width="1.5"/>
+          <circle id="payout-dot" cx="452" cy="140" r="13" fill="#A96F0A"/>
+          <circle id="payout-ring" cx="452" cy="140" r="20" fill="none" stroke="#A96F0A" stroke-width="2.4" opacity="0.5"/>
+          <circle class="candidate-dot" data-i="4" cx="452" cy="175" r="8" fill="#C98F1B" stroke="#8A5E08" stroke-width="1.5"/>
+          <circle class="candidate-dot" data-i="5" cx="452" cy="209" r="8" fill="#C98F1B" stroke="#8A5E08" stroke-width="1.5"/>
+          <circle class="candidate-dot" data-i="6" cx="452" cy="244" r="8" fill="#C98F1B" stroke="#8A5E08" stroke-width="1.5"/>
+        </g>
+        <text x="452" y="184" text-anchor="middle" font-size="20" font-weight="600" fill="#5A6560">public payout</text>
+      </svg>
+
+      <div class="li-gauge" aria-hidden="true">
+        <div class="li-gauge-track"></div>
+        <div id="li-gauge-marker" class="li-gauge-marker"></div>
+      </div>
+      <p class="li-caption">Lower = harder to pair · dry-only, not probability.</p>
       <p id="verdict-stale" class="stale-banner" hidden></p>
-      <p id="verdict-loading" class="verdict-loading" role="status"></p>
+      <div id="verdict-loading-wrap" class="verdict-loading-wrap" hidden>
+        <p id="verdict-loading" class="verdict-loading" role="status"></p>
+        <div class="loading-bar" aria-hidden="true"><div class="loading-bar-fill"></div></div>
+      </div>
       <p id="verdict-error" class="verdict-error" role="alert" hidden></p>
-      <h2 id="verdict-headline" class="verdict-headline"></h2>
-      <p id="verdict-action" class="verdict-action"></p>
-      <p id="verdict-why" class="verdict-why"></p>
-      <p id="verdict-interval" class="verdict-interval"></p>
-      <p id="verdict-assumptions" class="verdict-assumptions"></p>
       <div id="verdict-warnings"></div>
     </section>
 
     <section class="fix" aria-label="The fix">
-      <h2 id="fix-title" class="fix-title">The fix, priced live</h2>
+      <div class="fix-top">
+        <h2 id="fix-title" class="fix-title">The fix</h2>
+        <button id="copy-check-link" type="button" class="copy-icon" disabled
+                aria-label="Copy link to this check" title="Copy link to this check">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11.5 5.43" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M14 10a5 5 0 0 0-7.07 0L4.1 12.83a5 5 0 0 0 7.07 7.07l1.33-1.33" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+      </div>
       <p id="fix-stale" class="stale-banner" hidden>Stale — this fix is
       from the previous live quotes. Check again before using it.</p>
       <div id="fix-summary" class="fix-summary">
-        <p>Pricing the fix from the same live quotes…</p>
+        <p class="fix-waiting">Pricing the fix…</p>
       </div>
       <button id="export-fix" type="button" class="cta-primary" disabled>Download the fix checklist</button>
-      <button id="copy-check-link" type="button" class="cta-secondary" disabled>Copy link to this check</button>
       <p id="fix-export-status" class="status" role="status"></p>
       <p id="copy-link-status" class="status" role="status"></p>
       <input id="copy-link-text" class="copy-link-text" type="text" readonly hidden
@@ -86,7 +165,46 @@
     </section>
   </div>
 
-  <section class="explore" aria-label="Explore it yourself">
+  <!-- Mode comparison: three LI bars side by side. The small gap is
+       the finding — mode hides the middle, amount/timing give away
+       the ends. -->
+  <section class="mode-strip" aria-label="Linkability Index by mode">
+    <div id="mode-bars" class="mode-bars">
+      <div class="mode-row" data-mode="public">
+        <span class="mode-name">Public</span>
+        <span class="mode-track"><span class="mode-fill"></span></span>
+        <span class="mode-li">–</span><span class="mode-usd"></span>
+      </div>
+      <div class="mode-row" data-mode="basic">
+        <span class="mode-name">Basic</span>
+        <span class="mode-track"><span class="mode-fill"></span></span>
+        <span class="mode-li">–</span><span class="mode-usd"></span>
+      </div>
+      <div class="mode-row" data-mode="advanced">
+        <span class="mode-name">Advanced</span>
+        <span class="mode-track"><span class="mode-fill"></span></span>
+        <span class="mode-li">–</span><span class="mode-usd"></span>
+      </div>
+    </div>
+    <p class="mode-note">Mode hides the middle. Your amount and timing give
+    away the ends — that is why the bars barely move. LI by mode uses our
+    model factor (public 1.0 · basic 0.5 · advanced 0.25), an assumption,
+    not a NEAR claim.</p>
+  </section>
+
+  <details class="verdict-details">
+    <summary>Why this score — range, assumptions, limits</summary>
+    <div class="verdict-details-body">
+      <h2 id="verdict-headline" class="verdict-headline"></h2>
+      <p id="verdict-action" class="verdict-action"></p>
+      <p id="verdict-why" class="verdict-why"></p>
+      <p id="verdict-interval" class="verdict-interval"></p>
+      <p id="verdict-assumptions" class="verdict-assumptions"></p>
+      <p id="fix-details-text" class="fix-details-text"></p>
+    </div>
+  </details>
+
+  <section class="explore" id="explore" aria-label="Explore it yourself">
     <h2>Explore it yourself — what the observer sees</h2>
     <p class="hint">The verdict above is for the swap exactly as entered.
     These controls explore other settings against the same live quote
@@ -131,7 +249,7 @@
     </div>
   </section>
 
-  <section class="quotes" aria-label="Live quotes">
+  <section class="quotes" id="quotes" aria-label="Live quotes">
     <h2>Live dry quotes, three modes</h2>
     <p class="hint">Priced just now by the 1Click API. Dry quotes only — nothing
     is deposited, no address is created, no funds move.</p>
@@ -145,15 +263,18 @@
     </div>
   </section>
 
-  <section class="plans" aria-label="Recommended plans">
+  <section class="plans" id="plans" aria-label="Recommended plans">
     <h2>Three plans, priced from the live quotes</h2>
-    <p class="hint">Split costs come from a fixed-plus-proportional model fitted
-    to full-size and quarter-size quotes in each mode. Delay is free; it only
-    costs time. A denomination plan is standard-denomination chunks plus
-    one remainder chunk, so its total payout equals the baseline; every
-    plan states its total payout, its delta against the baseline, and its
-    extra fees separately. "No extra cost" only appears when neither
-    moves by more than a cent.</p>
+    <details class="plans-details">
+      <summary>How plan costs are priced</summary>
+      <p class="hint">Split costs come from a fixed-plus-proportional model fitted
+      to full-size and quarter-size quotes in each mode. Delay is free; it only
+      costs time. A denomination plan is standard-denomination chunks plus
+      one remainder chunk, so its total payout equals the baseline; every
+      plan states its total payout, its delta against the baseline, and its
+      extra fees separately. "No extra cost" only appears when neither
+      moves by more than a cent.</p>
+    </details>
     <div id="preset-rows">
       <p class="loading-note">Pricing three plans from the live quotes…</p>
     </div>
@@ -164,8 +285,9 @@
     before acting, because prices and minimums move.</p>
   </section>
 
-  <section class="builders" aria-label="For builders">
-    <h2>For builders: put this check in your app</h2>
+  <section class="builders" id="builders" aria-label="For builders">
+    <details class="section-details">
+      <summary><h2>For builders: put this check in your app</h2></summary>
     <p>One endpoint prices only the mode you ask for (two dry quotes) and
     returns the same verdict, a priced fix in that mode, and the
     checklist inline. The fix card on this page can differ: it prices
@@ -203,10 +325,12 @@
     production scale should self-host Pairprint with their own NEAR
     Intents JWT (server-side only) and set their own cap with
     <code>PAIRPRINT_CHECK_PER_HOUR</code>. Full contract in the README.</p>
+    </details>
   </section>
 
-  <section class="method" aria-label="Method and limits">
-    <h2>How the score is computed, and what it cannot see</h2>
+  <section class="method" id="method" aria-label="Method and limits">
+    <details class="section-details">
+      <summary><h2>How the score is computed, and what it cannot see</h2></summary>
     <p><strong>Linkability Index = 0.35·amount uniqueness + 0.25·time window
     + 0.20·route rarity × mode factor + 0.20·address reuse.</strong>
     For a split plan the score is the weakest chunk, plus a pattern penalty
@@ -259,6 +383,7 @@
       prices ways to reduce it. It does not make a swap invisible, and no
       setting here should be read that way.</li>
     </ul>
+    </details>
   </section>
 </main>
 

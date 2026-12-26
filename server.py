@@ -1330,6 +1330,8 @@ def _number_field(data, field, default=None, low=None, high=None,
     amount field sends one.)"""
     if field not in data or data[field] is None:
         if required:
+            if field in ("amountToken", "amountUsd", "amount"):
+                raise BadRequest("Enter an amount, like 0.1")
             raise BadRequest(f"{field} is required")
         return default
     value = data[field]
@@ -1339,14 +1341,24 @@ def _number_field(data, field, default=None, low=None, high=None,
         # and hex-like forms the contract never promised.
         if len(text) > 40 or not re.fullmatch(
                 r"[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?", text):
-            raise BadRequest(f"{field} must be a number")
+            if field in ("amountToken", "amountUsd", "amount"):
+                raise BadRequest("Enter an amount, like 0.1")
+            raise BadRequest("Enter an amount, like 0.1")
         value = float(text)
     if not _is_number(value):
+        if field in ("amountToken", "amountUsd", "amount"):
+            raise BadRequest("Enter an amount, like 0.1")
         raise BadRequest(f"{field} must be a finite number")
     value = float(value)
     if low is not None and value < low:
+        if field in ("amountToken", "amountUsd", "amount"):
+            raise BadRequest(
+                "That amount is out of range — enter an amount, like 0.1")
         raise BadRequest(f"{field} is out of range")
     if high is not None and value > high:
+        if field in ("amountToken", "amountUsd", "amount"):
+            raise BadRequest(
+                "That amount is out of range — enter an amount, like 0.1")
         raise BadRequest(f"{field} is out of range")
     return value
 
@@ -1836,10 +1848,17 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/":
             path = "/index.html"
         target = (STATIC / path.lstrip("/")).resolve()
-        if STATIC.resolve() not in target.parents:
-            return self._send_json(404, {"error": "not found"})
-        if not target.is_file():
-            return self._send_json(404, {"error": "not found"})
+        if STATIC.resolve() not in target.parents or not target.is_file():
+            # A person following a broken link gets a page, not raw
+            # JSON. API paths never reach static serving.
+            return self._send(
+                404,
+                ("<!DOCTYPE html><html lang=\"en\"><head><meta charset="
+                 "\"utf-8\"><title>Pairprint — page not found</title>"
+                 "</head><body><h1>Page not found</h1><p>That link "
+                 "does not lead anywhere here. <a href=\"/\">Check a "
+                 "swap instead</a>.</p></body></html>").encode(),
+                "text/html; charset=utf-8")
         types = {".html": "text/html; charset=utf-8", ".css": "text/css",
                  ".js": "text/javascript", ".svg": "image/svg+xml"}
         return self._send(200, target.read_bytes(),
@@ -1963,7 +1982,7 @@ class Handler(BaseHTTPRequestHandler):
             raise BadRequest("pair must be one of the curated pair ids")
         for field in ("amountToken", "amountUsd", "amount"):
             if field in data and data[field] is None:
-                raise BadRequest(f"{field} must be a number")
+                raise BadRequest("Enter an amount, like 0.1")
         has_token = data.get("amountToken") is not None or (
             allow_amount_alias and data.get("amount") is not None)
         has_usd = data.get("amountUsd") is not None
@@ -1979,16 +1998,22 @@ class Handler(BaseHTTPRequestHandler):
             amount_token = _number_field(data, field, required=True,
                                          allow_string=True)
             if amount_token <= 0 or amount_token > 1e9:
-                raise BadRequest("amount is out of range")
+                raise BadRequest(
+                    "That amount is out of range — "
+                    "enter an amount, like 0.1")
             # Below one smallest unit the amount rounds to zero and
             # would burn quota on an unquotable upstream call.
             if to_smallest(amount_token,
                            PAIRS[pair_id]["origin_decimals"]) < 1:
-                raise BadRequest("amount is out of range")
+                raise BadRequest(
+                    "That amount is out of range — "
+                    "enter an amount, like 0.1")
         else:
             amount_usd = _number_field(data, "amountUsd", required=True)
             if amount_usd <= 0 or amount_usd > 1e9:
-                raise BadRequest("amountUsd is out of range")
+                raise BadRequest(
+                    "That amount is out of range — "
+                    "enter an amount, like 0.1")
         mode = _enum_field(data, "mode", MODES, "basic")
         address_reuse = _enum_field(data, "addressReuse",
                                     tuple(REUSE_SCORES), "fresh")
@@ -2045,7 +2070,8 @@ class Handler(BaseHTTPRequestHandler):
             if not math.isfinite(amount_token) or amount_token <= 0 \
                     or amount_token > 1e9 or to_smallest(
                         amount_token, pair["origin_decimals"]) < 1:
-                return self._send_json(400, {"error": "amount is out of range"})
+                return self._send_json(400, {"error": "That amount is out of range — "
+                              "enter an amount, like 0.1"})
         result = analyze(pair_id, amount_token, strategy_mode,
                          address_reuse, lambda_scale)
         _cache_put(cache_key, result)  # failures are not cached
@@ -2144,7 +2170,8 @@ class Handler(BaseHTTPRequestHandler):
                     or amount_token > 1e9 or to_smallest(
                         amount_token, pair["origin_decimals"]) < 1:
                 return self._send_json(
-                    400, {"error": "amount is out of range"},
+                    400, {"error": "That amount is out of range — "
+                              "enter an amount, like 0.1"},
                     self.CHECK_CORS_HEADERS)
         status, result = run_check(pair_id, amount_token, mode,
                                    address_reuse)

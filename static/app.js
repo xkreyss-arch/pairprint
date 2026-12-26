@@ -20,6 +20,8 @@ const state = {
   checkedInputs: null, // pair/amount/mode/reuse the verdict belongs to
   verdictLambda: 1,    // prior scale the verdict was computed with
   stale: false,
+  quotes: null,        // last live quotes by mode (mode strip $ labels)
+  displayedLi: null,   // LI currently on screen (count-up animation)
 };
 
 const MODE_LABEL = { public: "Public", basic: "Basic", advanced: "Advanced" };
@@ -46,6 +48,16 @@ function fmtToken(v) {
   const n = Number(v);
   if (Number.isNaN(n)) return String(v);
   return n.toLocaleString("en-US", { maximumFractionDigits: 6 });
+}
+/* Server validation errors name API fields; the person reading the
+   page gets human words instead. */
+function humanizeError(message) {
+  const text = String(message || "");
+  if (/amount(Token|Usd)?\b.*(must be|out of range|required)/i.test(text)
+      || /must be a (finite )?number/i.test(text)) {
+    return "Enter an amount, like 0.1";
+  }
+  return text;
 }
 function fmtDelay(min) {
   if (!min) return "none";
@@ -110,8 +122,8 @@ function drawThreads(score) {
     : chunkCount > 1 ? "your chunk " : "yours ";
   const neighbourFactors = [0.92, 1.07, 0.98, 1, 1.12, 0.88, 1.04];
   const parts = [];
-  parts.push(`<text x="${leftX}" y="28" fill="#A9B8B4" font-size="17" text-anchor="middle">deposits</text>`);
-  parts.push(`<text x="${rightX + 58}" y="28" fill="#A9B8B4" font-size="17" text-anchor="middle">payouts</text>`);
+  parts.push(`<text x="${leftX}" y="28" fill="#9DB0A8" font-size="17" text-anchor="middle">deposits</text>`);
+  parts.push(`<text x="${rightX + 58}" y="28" fill="#9DB0A8" font-size="17" text-anchor="middle">payouts</text>`);
   // Other people's deposits thread to candidate payouts (permuted rows).
   const permutation = [2, 5, 0, 3, 6, 1, 4];
   ys.forEach((y, i) => {
@@ -119,7 +131,7 @@ function drawThreads(score) {
     const targetY = ys[permutation[i]];
     const midX = (leftX + rightX) / 2;
     parts.push(`<path d="M ${leftX} ${y} C ${midX} ${y}, ${midX} ${targetY}, ${rightX} ${targetY}"
-      fill="none" stroke="#5E737C" stroke-width="1.3" opacity="0.45"/>`);
+      fill="none" stroke="#54625B" stroke-width="1.3" opacity="0.45"/>`);
   });
   // Your deposit could plausibly pair with each active candidate.
   ys.forEach((y, i) => {
@@ -128,30 +140,30 @@ function drawThreads(score) {
     const active = distance < activeCandidates;
     const midX = (leftX + rightX) / 2;
     parts.push(`<path d="M ${leftX} ${ys[yours]} C ${midX} ${ys[yours]}, ${midX} ${y}, ${rightX} ${y}"
-      fill="none" stroke="#E4C15A" stroke-width="1.8" stroke-dasharray="6 4"
+      fill="none" stroke="#D9A62E" stroke-width="1.8" stroke-dasharray="6 4"
       opacity="${active ? 0.3 + (1 - certainty) * 0.65 : 0.14}"/>`);
   });
   // Your true pairing.
   const midX = (leftX + rightX) / 2;
   parts.push(`<path d="M ${leftX} ${ys[yours]} C ${midX} ${ys[yours]}, ${midX} ${ys[yours]}, ${rightX} ${ys[yours]}"
-    fill="none" stroke="#D95F45" stroke-width="${1.5 + certainty * 4.5}"
+    fill="none" stroke="#E05A4C" stroke-width="${1.5 + certainty * 4.5}"
     opacity="${0.3 + certainty * 0.7}"/>`);
   ys.forEach((y, i) => {
     const isYours = i === yours;
     parts.push(`<circle cx="${leftX}" cy="${y}" r="${isYours ? 8 : 5.5}"
-      fill="${isYours ? "#E9ECE8" : "#5E737C"}"/>`);
+      fill="${isYours ? "#FAFAF8" : "#54625B"}"/>`);
     parts.push(`<circle cx="${rightX}" cy="${y}" r="${isYours ? 8 : 6}"
-      fill="${isYours ? "#D95F45" : "#E4C15A"}"
+      fill="${isYours ? "#E05A4C" : "#D9A62E"}"
       opacity="${isYours || Math.abs(i - yours) < activeCandidates ? 1 : 0.45}"/>`);
     const amount = chunkUsd * neighbourFactors[i];
     const label = isYours
       ? yoursPrefix + fmtUsd(chunkUsd)
       : "candidate " + fmtUsd(amount);
-    parts.push(`<text x="${rightX + 16}" y="${y + 6}" fill="${isYours ? "#F0C9BE" : "#A9B8B4"}"
-      font-size="16.5" font-family="IBM Plex Mono, ui-monospace, monospace">${esc(label)}</text>`);
+    parts.push(`<text x="${rightX + 16}" y="${y + 6}" fill="${isYours ? "#F6CFC9" : "#9DB0A8"}"
+      font-size="16.5" font-family="-apple-system, Segoe UI, Roboto, sans-serif" font-weight="${isYours ? 700 : 400}">${esc(label)}</text>`);
   });
-  parts.push(`<text x="${leftX - 62}" y="${ys[yours] + 32}" fill="#E9ECE8" font-size="16.5"
-    text-anchor="start" font-family="IBM Plex Mono, ui-monospace, monospace">your deposit</text>`);
+  parts.push(`<text x="${leftX - 62}" y="${ys[yours] + 32}" fill="#FAFAF8" font-size="16.5"
+    text-anchor="start" font-family="-apple-system, Segoe UI, Roboto, sans-serif" font-weight="600">your deposit</text>`);
   svg.innerHTML = parts.join("");
 }
 
@@ -208,7 +220,48 @@ function renderScore(score) {
   drawThreads(score);
 }
 
+/* Mode strip: three LI bars side by side so the small gap is visible
+   in one second. LI per mode is arithmetic on the server-scored
+   components (only the route term carries the mode factor), never a
+   second scoring model: LI(mode) = LI(priced) - 0.20*route(priced)
+   + 0.20*route(priced)/factor(priced)*factor(mode). A mode this
+   deployment could not price gets a hatched bar and no dollar label,
+   never a priced claim. */
+const MODE_FACTOR_NUM = { public: 1.0, basic: 0.5, advanced: 0.25 };
+function renderModeBars() {
+  const verdict = state.verdict;
+  document.querySelectorAll(".mode-row").forEach((row) => {
+    const mode = row.dataset.mode;
+    const fill = row.querySelector(".mode-fill");
+    const liEl = row.querySelector(".mode-li");
+    const usdEl = row.querySelector(".mode-usd");
+    const quote = state.quotes ? state.quotes[mode] : null;
+    const priced = Boolean(quote && quote.ok);
+    row.classList.toggle("selected",
+      Boolean(verdict && verdict.pricedMode === mode));
+    if (!verdict || !verdict.components) {
+      liEl.textContent = "–";
+      usdEl.textContent = "";
+      fill.style.width = "0%";
+      return;
+    }
+    const pricedFactor = MODE_FACTOR_NUM[verdict.pricedMode] || 0.5;
+    const route = verdict.components.routeRarity;
+    const li = Math.max(0, Math.min(100,
+      verdict.linkabilityIndex - 0.20 * route
+      + 0.20 * (route / pricedFactor) * MODE_FACTOR_NUM[mode]));
+    const band = li > 50 ? "band-danger" : li > 25 ? "band-moderate"
+      : "band-low";
+    fill.className = "mode-fill " + band + (priced ? "" : " not-priced");
+    fill.style.width = li + "%";
+    liEl.textContent = Math.round(li * 10) / 10;
+    usdEl.textContent = priced ? fmtUsd(quote.amountOutUsd) : "not priced";
+  });
+}
+
 function renderQuotes(quotes) {
+  state.quotes = quotes;
+  renderModeBars();
   $("quote-cards").innerHTML = ["public", "basic", "advanced"].map((mode) => {
     const q = quotes[mode];
     if (!q || !q.ok) {
@@ -295,7 +348,7 @@ function renderPresets(recs) {
     const warnings = (p.warnings || [])
       .map((w) => `<div class="note warning-note">${esc(w)}</div>`).join("");
     return `<article class="preset">
-      <div><h3>${esc(p.name)}</h3><div class="li">LI ${esc(p.linkabilityIndex)}</div>
+      <div><h3>${esc(p.name)}</h3><div class="li ${p.linkabilityIndex > 50 ? "danger" : p.linkabilityIndex > 25 ? "moderate" : "low"}">LI ${esc(p.linkabilityIndex)}</div>
       <div class="note">${esc(interval)}</div>
       <div class="note">${esc(p.band)}${p.liDrop > 0 ? ` · ${esc(p.liDrop)} points lower` : ""}</div></div>
       <div class="detail">${esc(stepsText)}.<br>
@@ -398,20 +451,104 @@ function setStale(stale, message) {
   }
 }
 
+/* The one short sentence in the verdict block. The full headline,
+   action, why, interval and assumptions live in the details panel. */
+const VERDICT_SENTENCE = {
+  "Hard to pair": "OK as planned.",
+  "Moderate": "Fix it first.",
+  "Easy to pair": "Fix it first.",
+  "Almost certainly found": "Fix it first.",
+};
+
+/* Observer diagram state: veil density by mode, pairing-thread
+   weight by LI, candidate dots/threads by how many competing payouts
+   share the window. Elements persist so CSS transitions animate the
+   change; values go through CSSOM (CSP rejects inline styles). */
+function updateDiagram(verdict) {
+  const mode = verdict.pricedMode
+    || (state.checkedInputs ? state.checkedInputs.mode : "basic");
+  $("diagram-mode").textContent = mode;
+  $("diagram-veil").style.opacity =
+    mode === "public" ? "0" : mode === "basic" ? "0.55" : "0.95";
+  $("diagram-center").style.strokeDasharray =
+    mode === "public" ? "2 7" : "7 5";
+  const li = verdict.linkabilityIndex;
+  const main = $("thread-main");
+  main.style.strokeWidth = (2 + (li / 100) * 8) + "px";
+  main.style.opacity = String(0.35 + (li / 100) * 0.65);
+  // Active candidates: your payout plus the competing ones. The
+  // further a dot sits from yours, the fainter its thread.
+  const candidates = Math.max(1, Math.min(7,
+    Math.round(verdict.candidatePayouts || 0) + 1));
+  document.querySelectorAll(".candidate-dot").forEach((dot) => {
+    const distance = Math.abs(Number(dot.dataset.i) - 3);
+    dot.style.opacity = distance < candidates ? "1" : "0.62";
+  });
+  document.querySelectorAll(".thread-candidate").forEach((thread) => {
+    const distance = Math.abs(Number(thread.dataset.i) - 3);
+    const active = distance < candidates;
+    thread.style.opacity = active
+      ? String(0.45 + (1 - li / 100) * 0.55) : "0.34";
+  });
+}
+
+/* LI numeral counts to its new value with the same easing as the
+   gauge; instant under reduced motion. */
+let liAnimation = null;
+function animateLi(target) {
+  const el = $("verdict-li");
+  const from = state.displayedLi;
+  state.displayedLi = target;
+  if (reducedMotion || from === null || from === target) {
+    el.textContent = target;
+    return;
+  }
+  cancelAnimationFrame(liAnimation);
+  const start = performance.now();
+  const duration = 550;
+  const step = (now) => {
+    const t = Math.min(1, (now - start) / duration);
+    const eased = 1 - Math.pow(1 - t, 4);
+    const value = from + (target - from) * eased;
+    el.textContent = Math.round(value * 10) / 10;
+    if (t < 1) liAnimation = requestAnimationFrame(step);
+    else el.textContent = target;
+  };
+  liAnimation = requestAnimationFrame(step);
+}
+
 function renderVerdict(verdict, recs) {
   state.verdict = verdict;
+  const band = verdict.linkabilityIndex > 50 ? "danger"
+    : verdict.linkabilityIndex > 25 ? "moderate" : "low";
   const stamp = $("stamp");
-  stamp.textContent = `${verdict.band} · LI ${verdict.linkabilityIndex}`;
-  stamp.className = "stamp " + (verdict.linkabilityIndex > 50 ? "danger"
-    : verdict.linkabilityIndex > 25 ? "moderate" : "low");
+  stamp.textContent = verdict.band;
+  stamp.className = "stamp " + band;
+  // The one-second read: stamp, giant LI, observer diagram and gauge
+  // all carry the same band. One short sentence; no paragraphs here.
+  animateLi(verdict.linkabilityIndex);
+  $("verdict-sentence").textContent =
+    VERDICT_SENTENCE[verdict.band] || "";
+  $("li-gauge-marker").style.left =
+    Math.max(0, Math.min(100, verdict.linkabilityIndex)) + "%";
+  const verdictEl = document.querySelector(".verdict");
+  verdictEl.classList.remove("band-danger", "band-moderate", "band-low");
+  verdictEl.classList.add("band-" + band);
+  verdictEl.classList.remove("settled");
+  void verdictEl.offsetWidth;  // restart the settle animation
+  verdictEl.classList.add("settled");
+  updateDiagram(verdict);
+  renderModeBars();
   $("verdict-loading").textContent = "";
+  $("verdict-loading-wrap").hidden = true;
   $("verdict-error").hidden = true;
   $("verdict-headline").textContent = verdict.headline;
   $("verdict-action").textContent = verdict.action;
   $("verdict-why").textContent = verdict.why;
   $("verdict-interval").textContent = verdict.intervalText;
   $("verdict-assumptions").textContent =
-    verdict.assumptionText + " " + verdict.publicEndsText;
+    verdict.assumptionText + " " + verdict.publicEndsText
+    + " " + verdict.candidateLabel + ".";
   const warnings = [...(verdict.warnings || []), ...(verdict.clamped || [])];
   $("verdict-warnings").innerHTML = warnings.length
     ? warnings.map((w) => `<p class="score-warning verdict-warning">${esc(w)}</p>`).join("")
@@ -420,16 +557,22 @@ function renderVerdict(verdict, recs) {
   setStale(false);
 }
 
+/* The fix drawn, not described: LI before -> after, chunk blocks
+   whose widths are proportional to chunk payouts (amber = the
+   denomination remainder), a delay timeline with a tick per chunk,
+   and the before/after totals as big numbers with an explicit cost
+   chip. Full sentences go to the details panel. */
 function renderFix(verdict, recs) {
   const balanced = recs && recs.presets
     ? recs.presets.find((p) => p.name === "Balanced") : null;
   state.fixPreset = balanced || null;
   $("fix-title").textContent = verdict.band === "Hard to pair"
-    ? "Make it harder, priced live" : "The fix, priced live";
+    ? "Harder still" : "The fix";
   if (!balanced) {
     $("fix-summary").innerHTML =
-      "<p>The fix plan could not be priced live right now; the verdict " +
-      "above is priced. Check again in a moment.</p>";
+      "<p class=\"fix-waiting\">The fix plan could not be priced live " +
+      "right now; the verdict is priced. Check again in a moment.</p>";
+    $("fix-details-text").textContent = "";
     $("export-fix").disabled = true;
     $("copy-check-link").disabled = false;
     return;
@@ -449,12 +592,97 @@ function renderFix(verdict, recs) {
   }
   const warnings = (balanced.warnings || [])
     .map((w) => `<p class="note warning-note">${esc(w)}</p>`).join("");
+
+  const chunks = (balanced.chunkPayoutsUsd && balanced.chunkPayoutsUsd.length)
+    ? balanced.chunkPayoutsUsd : [balanced.totalPayoutUsd];
+  const maxChunk = Math.max(...chunks);
+  const remainderUsd = balanced.denominationPlan
+    ? balanced.denominationPlan.remainderUsd : null;
+  // Deterministic height jitter so equal chunks do not read as one
+  // repeated stamp; widths stay exactly proportional to payout.
+  const heightJitter = [100, 84, 94, 78, 98, 86, 92, 80];
+  const blocks = chunks.map((chunk, i) => {
+    const isRemainder = remainderUsd !== null && i === chunks.length - 1
+      && Math.abs(chunk - remainderUsd) < 0.005;
+    return `<div class="chunk-block${isRemainder ? " remainder" : ""}"` +
+      ` data-grow="${chunk}" data-height="${Math.round(
+        (chunk / maxChunk) * heightJitter[i % heightJitter.length])}"` +
+      ` title="${esc(fmtUsd(chunk))}"></div>`;
+  }).join("");
+
+  const totalMinutes = Math.max(balanced.totalMinutes || 1, 1);
+  const delayPct = Math.min(100,
+    ((balanced.delayMinutes || 0) / totalMinutes) * 100);
+  const ticks = chunks.map((_, i) => {
+    const at = (balanced.delayMinutes || 0)
+      + i * (balanced.spacingMinutes || 0);
+    const pct = Math.min(100, (at / totalMinutes) * 100);
+    return `<span class="timeline-tick" data-left="${pct}"></span>`;
+  }).join("");
+  const delayLabel = balanced.delayMinutes
+    ? `<span class="timeline-delay-label">wait ${esc(fmtDelay(balanced.delayMinutes))}</span>`
+    : "";
+
+  const delta = balanced.payoutDeltaUsd ?? 0;
+  const equalTotals = Math.abs(delta) <= 0.01;
+  const noExtraCost = equalTotals
+    && balanced.extraCostUsd !== null
+    && balanced.extraCostUsd !== undefined
+    && balanced.extraCostUsd <= 0.01;
+  let costChip;
+  if (noExtraCost) {
+    costChip = `<span class="cost-chip">no extra cost</span>`;
+  } else if (balanced.extraCostUsd === null
+      || balanced.extraCostUsd === undefined) {
+    costChip = `<span class="cost-chip costly">fees not priced</span>`;
+  } else {
+    costChip = `<span class="cost-chip costly">extra fees ` +
+      `${esc(fmtSignedUsd(balanced.extraCostUsd))}</span>`;
+  }
+  const caption = balanced.split > 1
+    ? `Split ×${balanced.split}` : "One swap";
+  const modeNote = plannedMode && balanced.mode !== plannedMode
+    ? ` + ${balanced.mode}` : "";
+
   $("fix-summary").innerHTML =
-    `<p class="fix-li">LI ${esc(verdict.linkabilityIndex)} → ` +
-    `${esc(balanced.linkabilityIndex)}${esc(range)}</p>` +
-    `<p>${esc(stepsText)}.${esc(switching)}</p>` +
-    `<p class="mono">${esc(presetCostText(balanced))} · ` +
-    `${esc(presetTimeText(balanced))}.</p>${warnings}`;
+    `<div class="fix-li-row">` +
+    `<span class="fix-li-from">${esc(verdict.linkabilityIndex)}</span>` +
+    `<svg class="fix-arrow" viewBox="0 0 44 24" width="44" height="24" aria-hidden="true">` +
+    `<path d="M4 12 H36 M28 4 L38 12 L28 20" fill="none" stroke="#2FA97E" ` +
+    `stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>` +
+    `<span class="fix-li-to">${esc(balanced.linkabilityIndex)}</span>` +
+    `<span class="fix-caption">${esc(caption)}${esc(modeNote)}</span></div>` +
+    `<div class="chunk-row" role="img" aria-label="${esc(
+      chunks.length + " smaller swaps: "
+      + chunks.map((c) => fmtUsd(c)).join(", "))}">${blocks}</div>` +
+    `<div class="timeline" aria-hidden="true">` +
+    (balanced.delayMinutes
+      ? `<span class="timeline-delay" data-width="${delayPct}"></span>` : "")
+    + ticks + delayLabel +
+    `<span class="timeline-total">${esc(fmtDelay(Math.round(totalMinutes)))}</span></div>` +
+    `<div class="fix-totals">` +
+    `<span class="fix-total before">${esc(fmtUsd(balanced.baselinePayoutUsd))}</span>` +
+    `<span class="fix-eq${equalTotals ? "" : " unequal"}">${equalTotals ? "=" : "→"}</span>` +
+    `<span class="fix-total">${esc(fmtUsd(balanced.totalPayoutUsd))}</span>` +
+    costChip + `</div>` + warnings;
+  // Proportional widths/heights/positions through CSSOM (CSP).
+  document.querySelectorAll(".chunk-block").forEach((el) => {
+    el.style.flexGrow = el.dataset.grow;
+    el.style.height = el.dataset.height + "%";
+  });
+  document.querySelectorAll(".timeline-tick").forEach((el) => {
+    el.style.left = el.dataset.left + "%";
+  });
+  const delayEl = document.querySelector(".timeline-delay");
+  if (delayEl) delayEl.style.width = delayEl.dataset.width + "%";
+
+  $("fix-details-text").textContent =
+    `The fix: LI ${verdict.linkabilityIndex} → ` +
+    `${balanced.linkabilityIndex}${range}. ${stepsText}.${switching} ` +
+    `${presetCostText(balanced)} · ${presetTimeText(balanced)}. ` +
+    (balanced.candidateLabel
+      ? `With this fix: ${balanced.candidateLabel.charAt(0).toLowerCase() + balanced.candidateLabel.slice(1)}.`
+      : "");
   $("export-fix").disabled = state.stale;
   $("copy-check-link").disabled = state.stale;
 }
@@ -570,15 +798,23 @@ async function analyze() {
   const previousVerdict = state.verdict;
   const previousRecs = state.recommendations;
   btn.disabled = true;
-  status.className = "status";
+  status.className = "status check-status sr-only";
   status.textContent = "";
   $("verdict-error").hidden = true;
   // No example verdict before live quotes return: the loading line is
   // the whole verdict area until pricing finishes.
   $("verdict-loading").textContent =
     "Pricing live dry quotes in all three modes…";
+  $("verdict-loading-wrap").hidden = false;
   if (!previousVerdict) {
     $("stamp").textContent = "Waiting for live quotes";
+    $("stamp").className = "stamp";
+    $("verdict-li").textContent = "–";
+    state.displayedLi = null;
+    $("verdict-sentence").textContent = "";
+    $("li-gauge-marker").style.left = "0%";
+    document.querySelector(".verdict").classList.remove(
+      "band-danger", "band-moderate", "band-low", "settled");
     $("verdict-headline").textContent = "";
     $("verdict-action").textContent = "";
     $("verdict-why").textContent = "";
@@ -633,6 +869,8 @@ async function analyze() {
     renderPresets(data.recommendations);
     renderVerdict(data.verdict, data.recommendations);
     refreshStale();
+    // Success is announced to screen readers only; the instrument
+    // itself is the visible confirmation (word budget, first screen).
     status.textContent = `Live quotes in. Reference payout ${fmtUsd(data.snapshot.payoutUsd)} (${MODE_LABEL[data.snapshot.referenceMode]} mode).`;
     // Mode/address changed while pricing: recompute the verdict for
     // what is now in the check bar, from the same snapshot. A radio
@@ -651,27 +889,34 @@ async function analyze() {
       requestScore(false);
     }
   } catch (e) {
-    const detail = /[.!?]$/.test(e.message.trim())
-      ? e.message.trim() : e.message.trim() + ".";
+    const human = humanizeError(e.message).trim();
+    const detail = /[.!?]$/.test(human) ? human : human + ".";
     const errorText =
       `Couldn't price this swap live. ${detail} ` +
       "No verdict without live quotes — try again.";
     $("verdict-loading").textContent = "";
+    $("verdict-loading-wrap").hidden = true;
     if (previousVerdict) {
       renderVerdict(previousVerdict, previousRecs);
       setStale(true, "Stale — this verdict is from the previous live " +
         "quotes. Check again for a live verdict.");
     } else {
       $("stamp").textContent = "No verdict";
+      $("stamp").className = "stamp danger";
+      $("verdict-li").textContent = "–";
+      state.displayedLi = null;
+      $("verdict-sentence").textContent = "";
+      $("li-gauge-marker").style.left = "0%";
       $("fix-summary").innerHTML =
-        "<p>No fix plan without live quotes. Check again in a moment.</p>";
+        "<p class=\"fix-waiting\">No fix plan without live quotes. " +
+        "Check again in a moment.</p>";
       $("export-fix").disabled = true;
       $("copy-check-link").disabled = true;
     }
     const errorEl = $("verdict-error");
     errorEl.textContent = errorText;
     errorEl.hidden = false;
-    status.className = "status error";
+    status.className = "status check-status error";
     status.textContent = detail;
   } finally {
     clearTimeout(progressTimer);
@@ -716,8 +961,13 @@ async function init() {
   const res = await fetch("/api/pairs");
   const data = await res.json();
   state.pairs = data.pairs;
-  $("pair").innerHTML = data.pairs.map(
-    (p) => `<option value="${esc(p.id)}">${esc(p.label)}</option>`).join("");
+  // Compact visible label ("BNB→wNEAR"); full route in the title.
+  $("pair").innerHTML = data.pairs.map((p) => {
+    const short = p.label.replace(/\s*\([^)]*\)\s*to\s*/, "→")
+      .replace(/\s*\([^)]*\)\s*$/, "");
+    return `<option value="${esc(p.id)}" title="${esc(p.label)}">` +
+      `${esc(short)}</option>`;
+  }).join("");
   applyDeepLink(data.pairs);
   setConfidentialAvailable(data.confidentialAvailable);
   const syncPair = () => {
