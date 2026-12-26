@@ -334,6 +334,18 @@
       <code>/?pair=bnb-wnear&amp;amount=0.1&amp;mode=basic&amp;reuse=fresh</code>.
       The link carries only the planned inputs; the verdict is recomputed
       live when it is opened.</li>
+      <li>Checklist JSON is a documented machine schema
+      (<code>pairprint.checklist/1</code>): ordered chunks, mode, waits,
+      relative scheduled offsets, and a per-chunk re-quote instruction;
+      <code>checklist</code> is the Balanced plan and
+      <code>checklistHardest</code> the Hardest. It executes nothing.</li>
+      <li>Embed with a script, not an iframe (this page refuses framing):
+      <code>&lt;script src="https://&lt;deployment&gt;/embed.js"
+      data-pairprint data-pair="bnb-wnear" data-amount="0.1"
+      data-mode="basic" data-reuse="fresh"&gt;&lt;/script&gt;</code>
+      renders the verdict on your page via the check API. Schema, SDK
+      examples and a dry agent example: <code>docs/builders.md</code> in
+      the repo.</li>
     </ul>
     <p>This reference deployment is quota-limited on purpose. Builders at
     production scale should self-host Pairprint with their own NEAR

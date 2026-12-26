@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Pairprint embed demo</title></head>
+<body>
+<h1>Host page demo</h1>
+<p>The widget below is a script embed (the Pairprint page refuses
+iframes by design). It calls POST /api/check from this page and
+renders the verdict here. Dry quotes only; nothing executes.</p>
+<!-- Point src/data-api at your deployment. For a local instance:
+     src="http://127.0.0.1:8765/embed.js" -->
+<script src="https://pairprint.go.altare.global/embed.js"
+  data-pairprint data-pair="bnb-wnear" data-amount="0.1"
+  data-mode="basic" data-reuse="fresh"></script>
+</body></html>

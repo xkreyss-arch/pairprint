@@ -168,8 +168,10 @@ server.py (Python stdlib ThreadingHTTPServer, zero dependencies)
   can never diverge from it. Split (1–8), delay (0–7 days) and lambda
   (0.1–10×) are clamped to sane ranges, and every clamp is reported in the
   response instead of happening silently.
-- `POST /api/export` `{snapshot, plan, pairLabel, …}` — a Markdown
-  checklist plus the same plan as JSON: chunk steps in order, mode, waits,
+- `POST /api/export` `{snapshot, plan, pairLabel, pairId, …}` — a Markdown
+  checklist plus the same plan as JSON (`pairprint.checklist/1`):
+  chunk steps in order, mode, waits, relative scheduled offsets and
+  per-chunk re-quote instructions,
   total payout against baseline with the delta, extra fees, the LI range,
   and warnings (dry quotes only, re-quote before acting, both ends stay
   public). Scoring is recomputed server-side, so exported numbers match
@@ -265,7 +267,8 @@ back to a default check.
   "hardest": { /* Hardest-to-pair preset, same shape */ },
   "checklist": { "filename": "pairprint-plan.md",
                  "markdown": "# Pairprint plan checklist\n…",
-                 "plan": { /* the same plan as JSON */ } },
+                 "plan": { /* Balanced plan, pairprint.checklist/1 */ } },
+  "checklistHardest": { /* same shape, Hardest-to-pair plan */ },
   "assumptions": { /* mode factor, prior and split notes, as in analyze */ },
   "warnings": []
 }
@@ -340,6 +343,31 @@ parameter is validated on its own; an invalid pair, amount, mode or
 reuse falls back to that field's default instead of analyzing an
 invented swap. The page's "Copy link to this check" button produces
 exactly this URL for the swap currently checked.
+
+There is no verified official NEAR Intents/1Click prefill deep link
+that opens a swap prefilled without a wallet/funds flow (checked
+against the official 1Click quickstart and React-widget docs; see
+`docs/builders.md` for the URLs and finding). Pairprint does not
+invent one: the handoff is this deep link plus the manual checklist,
+placed by the user in whatever NEAR Intents surface they already
+use, re-quoting each chunk first.
+
+### Checklist JSON schema, SDK examples, embed widget
+
+`checklist.plan` / `checklistHardest.plan` carry the documented
+machine-readable schema `pairprint.checklist/1`: ordered chunks with
+target payout, mode, wait, relative `scheduledOffsetMinutes` (t0 =
+whenever the user starts, never a frozen timestamp), and a per-chunk
+`requote` instruction (`POST /api/check` body template).
+`dryOnly: true`, `executes: false`, always. Full schema table, real
+generated Balanced/Hardest examples, ready-to-paste JS/Python
+examples, a dry agent example (check → adopt fix when LI is high →
+print plan → execute nothing), and the script embed widget are in
+[`docs/builders.md`](docs/builders.md) and `examples/`. The embed is
+a script (`/embed.js`), not an iframe — this page sends
+`frame-ancestors 'none'` / `X-Frame-Options: DENY` by design; the
+script calls the CORS-open check API from the host page and renders
+the verdict there.
 
 ## Method
 
@@ -451,7 +479,11 @@ static/index.html    one page; check bar, verdict and fix first, then the
 static/style.css     archive-paper palette, stamp verdict, responsive
 static/app.js        verdict/fix rendering, observer threads (SVG), sliders,
                      deep link, checklist export
-tests/               unittest suite (core, check API, hardening)
+static/embed.js      script embed widget (calls /api/check from host page)
+docs/builders.md     checklist schema, deep-link finding, SDK, embed
+examples/            check.mjs, check.py, agent-dry.py, embed.html,
+                     generated Balanced/Hardest checklist JSON
+tests/               unittest suite (core, check API, hardening, builder SDK)
 .env.example         variable names only, no values
 .gitignore           keeps env files and caches out of git
 LICENSE              MIT

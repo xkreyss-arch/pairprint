@@ -716,8 +716,12 @@ def recommend(snapshot, models, address_reuse="fresh", lambda_scale=1.0):
 
 
 # ------------------------------------------------------------ plan export
+CHECKLIST_SCHEMA = "pairprint.checklist/1"
+
+
 def build_plan_export(snapshot, plan, pair_label=None,
-                      origin_symbol=None, destination_symbol=None):
+                      origin_symbol=None, destination_symbol=None,
+                      pair_id=None):
     """Checklist for one plan. Text + JSON, no execution, no funds.
 
     The plan dict carries split/delayMinutes/denomination/jitter/mode
@@ -742,11 +746,36 @@ def build_plan_export(snapshot, plan, pair_label=None,
                     else "last smaller swap, sized so the total stays "
                          "the same as swapping all at once")
         wait = scored["delayMinutes"] if index == 1 else spacing
+        offset = scored["delayMinutes"] + (index - 1) * spacing
         steps.append({
-            "step": index, "chunkPayoutUsd": chunk, "kind": kind,
+            "step": index, "chunkPayoutUsd": chunk,
+            "targetPayoutUsd": chunk, "kind": kind,
             "mode": scored["mode"],
             "waitBeforeMinutes": round(wait, 1),
+            # Relative schedule: minutes after the user decides to
+            # start (t0). No absolute timestamp is frozen into the
+            # plan, because prices and the start time both move.
+            "scheduledOffsetMinutes": round(offset, 1),
             "jitter": scored["jitter"],
+            "manualAction": (
+                "Manually place this smaller swap yourself, in the "
+                "mode above, only after the re-quote below. "
+                "Pairprint executes nothing."),
+            # Machine-readable re-quote instruction. amountUsd is
+            # the chunk's target payout as an approximation of the
+            # input size; the live quote at action time decides.
+            "requote": {
+                "instruction": (
+                    "Re-quote this chunk right before acting; "
+                    "prices move and this plan ages immediately."),
+                "endpoint": "POST /api/check",
+                "body": {
+                    "pair": pair_id,
+                    "amountUsd": chunk,
+                    "mode": scored["mode"],
+                    "addressReuse": scored["addressReuse"],
+                },
+            },
         })
     warnings = list(scored["warnings"]) + [
         "Dry quotes only: Pairprint priced this plan with dry quotes and "
@@ -759,8 +788,16 @@ def build_plan_export(snapshot, plan, pair_label=None,
         "scored separately and can undo the rest of the plan.",
     ]
     export = {
+        "schema": CHECKLIST_SCHEMA,
         "tool": "Pairprint plan checklist",
+        "dryOnly": True,
+        "executes": False,
+        "requoteBeforeEachStep": True,
+        "scheduleNote": (
+            "scheduledOffsetMinutes is relative to whenever the "
+            "user starts (t0); it is not an absolute timestamp."),
         "pair": pair_label,
+        "pairId": pair_id,
         "originSymbol": origin_symbol,
         "destinationSymbol": destination_symbol,
         "mode": scored["mode"],
@@ -1265,7 +1302,7 @@ def run_check(pair_id, amount_token, mode="basic", address_reuse="fresh"):
                         address_reuse=address_reuse, lambda_scale=1.0)
     verdict = build_verdict(scored, snapshot["payoutUsd"], address_reuse)
     model = (cost_model(full, quarter) if quarter.get("ok") else None)
-    fix = hardest = checklist = None
+    fix = hardest = checklist = checklist_hardest = None
     if model is None:
         warnings.append(
             "The fix plan could not be priced live right now; the "
@@ -1276,13 +1313,20 @@ def run_check(pair_id, amount_token, mode="basic", address_reuse="fresh"):
         fix = next(p for p in recs["presets"] if p["name"] == "Balanced")
         hardest = next(p for p in recs["presets"]
                        if p["name"] == "Hardest to pair")
-        plan = dict(fix)
-        plan["addressReuse"] = address_reuse
-        plan["lambdaScale"] = 1.0
-        checklist = build_plan_export(
-            snapshot, plan, pair_label=pair["label"],
-            origin_symbol=pair["origin_symbol"],
-            destination_symbol=pair["destination_symbol"])
+        for preset, slot in ((fix, "checklist"),
+                             (hardest, "checklistHardest")):
+            plan = dict(preset)
+            plan["addressReuse"] = address_reuse
+            plan["lambdaScale"] = 1.0
+            exported = build_plan_export(
+                snapshot, plan, pair_label=pair["label"],
+                origin_symbol=pair["origin_symbol"],
+                destination_symbol=pair["destination_symbol"],
+                pair_id=pair_id)
+            if slot == "checklist":
+                checklist = exported
+            else:
+                checklist_hardest = exported
     return 200, {
         "ok": True,
         "check": {
@@ -1311,6 +1355,7 @@ def run_check(pair_id, amount_token, mode="basic", address_reuse="fresh"):
         "fix": fix,
         "hardest": hardest,
         "checklist": checklist,
+        "checklistHardest": checklist_hardest,
         "assumptions": ASSUMPTIONS,
         "warnings": warnings,
     }
@@ -1964,12 +2009,16 @@ class Handler(BaseHTTPRequestHandler):
                                       or len(value) > 20):
                 raise BadRequest(f"{field} must be a short string")
             symbols[field] = value
+        pair_id = data.get("pairId")
+        if pair_id is not None and pair_id not in PAIRS:
+            raise BadRequest("pairId must be one of the curated pair ids")
         plan = dict(params)
         plan["extraCostUsd"] = extra
         result = build_plan_export(
             snapshot, plan, pair_label=pair_label,
             origin_symbol=symbols["originSymbol"],
-            destination_symbol=symbols["destinationSymbol"])
+            destination_symbol=symbols["destinationSymbol"],
+            pair_id=pair_id)
         return self._send_json(200, {"ok": True, **result})
 
     @staticmethod
