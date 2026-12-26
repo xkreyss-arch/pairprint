@@ -443,6 +443,20 @@ total time stated. No plan is called "best" without its price.
 - Deposit and payout stay public in every mode. This tool measures and
   reduces pairing risk; it does not erase the trail.
 
+## Validation
+
+Does the index actually rank pairing risk? Measured, with the
+unflattering parts kept: a 10,000-swap observer-matching Monte Carlo
+(seed fixed, LI computed by the live `score_plan`) gives AUC 0.896 and
+monotone success across LI bands, but even the lowest band is paired
+88.5% of the time under that sparse-crowd observer — LI ranks, it does
+not promise. Plan rankings hold Spearman ≥ 0.945 under λ 0.1×–10× and
+±50% weight perturbations, and a public-transfer calibration snapshot
+(Base/BSC stablecoins, no API key) bounds the crowd assumptions.
+Full numbers, observer definition, live latency/headers, and honest
+bounds: [docs/validation.md](docs/validation.md), scripts in
+`validation/`.
+
 ## Tests
 
 ```sh
@@ -481,6 +495,8 @@ static/app.js        verdict/fix rendering, observer threads (SVG), sliders,
                      deep link, checklist export
 static/embed.js      script embed widget (calls /api/check from host page)
 docs/builders.md     checklist schema, deep-link finding, SDK, embed
+docs/validation.md   observer-matching AUC, sensitivity, calibration
+validation/          validate_li.py, calibrate.py, benchmark.py
 examples/            check.mjs, check.py, agent-dry.py, embed.html,
                      generated Balanced/Hardest checklist JSON
 tests/               unittest suite (core, check API, hardening, builder SDK)
