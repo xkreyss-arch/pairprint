@@ -1,5 +1,7 @@
 # Validating the Linkability Index
 
+Pairprint is a pre-swap linkability check: it shows how easily an observer could pair your public deposit and payout, then prices a denomination, split, or delay fix from live dry quotes.
+
 Measured 2026-12-26 (UTC times below). Everything here is reproducible
 from `validation/`; the exact commands are at the end. Headline first,
 including the part that does not flatter the model:

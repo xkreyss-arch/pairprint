@@ -2,6 +2,10 @@
 
 Your confidential swap, seen the way an observer sees it.
 
+Pairprint is a pre-swap linkability check: it shows how easily an observer could pair your public deposit and payout, then prices a denomination, split, or delay fix from live dry quotes.
+
+Live app: https://pairprint.go.altare.global · Code: https://github.com/xkreyss-arch/pairprint
+
 Pairprint is a check-before-you-swap tool. Enter a planned NEAR Intents
 swap and it prices it live in all three modes (public, basic, advanced)
 with 1Click **dry quotes**, then answers in plain language: can an

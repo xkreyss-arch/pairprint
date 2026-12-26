@@ -1,5 +1,7 @@
 # Pairprint for builders
 
+Pairprint is a pre-swap linkability check: it shows how easily an observer could pair your public deposit and payout, then prices a denomination, split, or delay fix from live dry quotes.
+
 Dry quotes only, end to end. Nothing in this document connects a
 wallet, holds funds, or executes a swap. The checklist is a manual
 plan; a human acts later, after re-quoting each chunk.
