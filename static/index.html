@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pairprint — check before you swap</title>
+<meta name="description" content="Check before you swap: Pairprint prices a confidential NEAR Intents swap with live 1Click dry quotes, gives a plain-language verdict on how easily an observer can pair your deposit with your payout, and prices a fix you can download as a checklist.">
+<!-- No third-party requests: a privacy tool should not phone a font CDN.
+     Local font names are used when present, with system fallbacks. -->
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%231B2A30'/%3E%3Cpath d='M8 16 L24 16' stroke='%23D95F45' stroke-width='3'/%3E%3Ccircle cx='8' cy='16' r='4' fill='%23E9ECE8'/%3E%3Ccircle cx='24' cy='16' r='4' fill='%23D95F45'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="masthead">
+  <h1>Pairprint</h1>
+  <p class="tagline">Check before you swap: can an observer pair your
+  deposit with your payout?</p>
+</header>
+
+<main>
+  <section class="check-bar" aria-label="Check this swap">
+   <div class="check-grid">
+    <div class="check-field check-pair">
+      <label for="pair">Pair</label>
+      <select id="pair"></select>
+    </div>
+    <div class="check-field check-amount">
+      <label for="amount">Amount <span id="amount-unit" class="unit"></span></label>
+      <input id="amount" type="number" min="0" step="any" value="0.1" inputmode="decimal">
+    </div>
+    <fieldset class="check-field check-mode">
+      <legend>Mode</legend>
+      <label class="radio"><input type="radio" name="mode" value="public"> Public</label>
+      <label class="radio"><input type="radio" name="mode" value="basic" checked> Basic</label>
+      <label class="radio"><input type="radio" name="mode" value="advanced"> Advanced</label>
+    </fieldset>
+    <div class="check-field check-reuse">
+      <label for="reuse">Destination address</label>
+      <select id="reuse">
+        <option value="fresh" selected>Fresh, never used</option>
+        <option value="reused">Used publicly before</option>
+        <option value="known">Publicly known as yours</option>
+      </select>
+    </div>
+    <div class="check-field check-go">
+      <button id="analyze" type="button">Check this swap</button>
+    </div>
+   </div>
+    <p id="analyze-status" class="status check-status" role="status"></p>
+    <p id="confidential-banner" class="banner check-banner" hidden>
+      Confidential modes are not configured on this deployment, so only
+      the public quote is live and every plan below is a public-mode
+      plan. Nothing here recommends a mode this deployment cannot price.
+    </p>
+  </section>
+
+  <div class="verdict-fix">
+    <section class="verdict" aria-label="Verdict">
+      <div class="verdict-top">
+        <div id="stamp" class="stamp" aria-live="polite">Waiting for live quotes</div>
+      </div>
+      <p id="verdict-stale" class="stale-banner" hidden></p>
+      <p id="verdict-loading" class="verdict-loading" role="status"></p>
+      <p id="verdict-error" class="verdict-error" role="alert" hidden></p>
+      <h2 id="verdict-headline" class="verdict-headline"></h2>
+      <p id="verdict-action" class="verdict-action"></p>
+      <p id="verdict-why" class="verdict-why"></p>
+      <p id="verdict-interval" class="verdict-interval"></p>
+      <p id="verdict-assumptions" class="verdict-assumptions"></p>
+      <div id="verdict-warnings"></div>
+    </section>
+
+    <section class="fix" aria-label="The fix">
+      <h2 id="fix-title" class="fix-title">The fix, priced live</h2>
+      <p id="fix-stale" class="stale-banner" hidden>Stale — this fix is
+      from the previous live quotes. Check again before using it.</p>
+      <div id="fix-summary" class="fix-summary">
+        <p>Pricing the fix from the same live quotes…</p>
+      </div>
+      <button id="export-fix" type="button" class="cta-primary" disabled>Download the fix checklist</button>
+      <button id="copy-check-link" type="button" class="cta-secondary" disabled>Copy link to this check</button>
+      <p id="fix-export-status" class="status" role="status"></p>
+      <p id="copy-link-status" class="status" role="status"></p>
+      <input id="copy-link-text" class="copy-link-text" type="text" readonly hidden
+             aria-label="Link to this check, select and copy it manually">
+    </section>
+  </div>
+
+  <section class="explore" aria-label="Explore it yourself">
+    <h2>Explore it yourself — what the observer sees</h2>
+    <p class="hint">The verdict above is for the swap exactly as entered.
+    These controls explore other settings against the same live quote
+    snapshot; they do not change the verdict.</p>
+    <div class="workbench">
+      <div class="desk">
+        <h3>Make the pairing harder</h3>
+        <label for="split">Split into <output id="split-out">1 chunk</output></label>
+        <input id="split" type="range" min="1" max="8" step="1" value="1">
+
+        <label for="delay">Extra delay <output id="delay-out">none</output></label>
+        <input id="delay" type="range" min="0" max="720" step="15" value="0">
+
+        <label class="check"><input id="denomination" type="checkbox">
+          Round payouts to standard denominations ($10, $25, $50, $100…) plus one remainder chunk, keeping the total equal</label>
+        <label class="check"><input id="jitter" type="checkbox" checked>
+          Jitter chunk sizes (±3%, spacing only for denomination chunks) and spacing</label>
+
+        <label for="lambda">How busy is this pair? <output id="lambda-out">as we assume</output></label>
+        <input id="lambda" type="range" min="0.25" max="4" step="0.25" value="1">
+        <p class="hint">Sensitivity check for how often we assume similar
+        swaps arrive. Drag it and watch the exploring score move — the
+        assumption is yours to stress. It never changes the verdict.</p>
+      </div>
+
+      <div class="observer">
+        <div class="observer-head">
+          <h3>What the observer sees</h3>
+          <p id="exploring-score" class="exploring-score" aria-live="polite">Exploring these settings: waiting for live quotes</p>
+        </div>
+        <svg id="threads" viewBox="0 0 560 400" role="img"
+             aria-label="Threads linking deposits on the left to candidate payouts on the right"></svg>
+        <p id="candidate-label" class="candidate"></p>
+        <p id="li-interval" class="li-interval"></p>
+        <div id="score-warnings"></div>
+        <p id="observer-note" class="observer-note"></p>
+
+        <div class="components" id="components"></div>
+        <p class="hint light">Linkability Index 0–100. Higher means easier to pair.
+        It is a composite index from the model below, not a probability.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="quotes" aria-label="Live quotes">
+    <h2>Live dry quotes, three modes</h2>
+    <p class="hint">Priced just now by the 1Click API. Dry quotes only — nothing
+    is deposited, no address is created, no funds move.</p>
+    <div id="quote-cards" class="quote-cards">
+      <article class="quote-card public"><h3>Public</h3>
+        <p class="loading-note">Pricing the public dry quote…</p></article>
+      <article class="quote-card basic"><h3>Basic</h3>
+        <p class="loading-note">Pricing the basic dry quote…</p></article>
+      <article class="quote-card advanced"><h3>Advanced</h3>
+        <p class="loading-note">Pricing the advanced dry quote…</p></article>
+    </div>
+  </section>
+
+  <section class="plans" aria-label="Recommended plans">
+    <h2>Three plans, priced from the live quotes</h2>
+    <p class="hint">Split costs come from a fixed-plus-proportional model fitted
+    to full-size and quarter-size quotes in each mode. Delay is free; it only
+    costs time. A denomination plan is standard-denomination chunks plus
+    one remainder chunk, so its total payout equals the baseline; every
+    plan states its total payout, its delta against the baseline, and its
+    extra fees separately. "No extra cost" only appears when neither
+    moves by more than a cent.</p>
+    <div id="preset-rows">
+      <p class="loading-note">Pricing three plans from the live quotes…</p>
+    </div>
+    <button id="export-current" type="button">Download current settings as a plan checklist</button>
+    <p id="export-status" class="status" role="status"></p>
+    <p class="hint">A checklist is a Markdown file of manual steps with
+    warnings. It executes nothing and moves no funds; re-quote each chunk
+    before acting, because prices and minimums move.</p>
+  </section>
+
+  <section class="builders" aria-label="For builders">
+    <h2>For builders: put this check in your app</h2>
+    <p>One endpoint prices only the mode you ask for (two dry quotes) and
+    returns the same verdict, a priced fix in that mode, and the
+    checklist inline. The fix card on this page can differ: it prices
+    all three modes, so its fix may switch mode. No auth, no address
+    field — it never receives a user address.</p>
+    <pre class="curl-example">curl -s https://&lt;deployment&gt;/api/check \
+  -H 'Content-Type: application/json' \
+  -d '{"pair":"bnb-wnear","amountToken":"0.1","mode":"basic","addressReuse":"fresh"}'</pre>
+    <ul>
+      <li>Request: <code>pair</code> (one of the 8 curated ids from
+      <code>GET /api/pairs</code>), <code>amountToken</code> or
+      <code>amountUsd</code>, optional <code>mode</code>
+      (public/basic/advanced, default basic) and
+      <code>addressReuse</code> (fresh/reused/known, default fresh).</li>
+      <li>Response: <code>verdict</code> (headline, action, why, LI with
+      its range, assumptions), <code>quote</code>, <code>fix</code> and
+      <code>hardest</code> plans, <code>checklist</code> (Markdown plus
+      JSON), and <code>check.pricedMode</code> — the mode actually priced
+      live. If confidential modes are not configured, the check degrades
+      to a labelled public-mode result; it never claims basic or advanced
+      was priced when it was not. <code>fix</code> can be
+      <code>null</code> when the fix could not be priced live; the
+      verdict is still priced.</li>
+      <li>Limits on this reference deployment: 1 uncached pricing
+      operation per 5 seconds per IP (shared with the website), 120
+      uncached checks per hour per IP, 300 uncached checks per hour in
+      total, 240 check requests per minute per IP. Identical checks are
+      cached for 60 seconds. CORS is open on this endpoint only.</li>
+      <li>Zero-quota alternative: link to a prefilled check,
+      <code>/?pair=bnb-wnear&amp;amount=0.1&amp;mode=basic&amp;reuse=fresh</code>.
+      The link carries only the planned inputs; the verdict is recomputed
+      live when it is opened.</li>
+    </ul>
+    <p>This reference deployment is quota-limited on purpose. Builders at
+    production scale should self-host Pairprint with their own NEAR
+    Intents JWT (server-side only) and set their own cap with
+    <code>PAIRPRINT_CHECK_PER_HOUR</code>. Full contract in the README.</p>
+  </section>
+
+  <section class="method" aria-label="Method and limits">
+    <h2>How the score is computed, and what it cannot see</h2>
+    <p><strong>Linkability Index = 0.35·amount uniqueness + 0.25·time window
+    + 0.20·route rarity × mode factor + 0.20·address reuse.</strong>
+    For a split plan the score is the weakest chunk, plus a pattern penalty
+    when chunks are equal-sized and evenly spaced, because that pattern is
+    itself a fingerprint.</p>
+    <ul>
+      <li><strong>Amount uniqueness.</strong> A payout of $44.781392 matches one
+      deposit; a payout of $50.00 matches many. We score distance to the nearest
+      standard denomination and the length of the decimal tail.</li>
+      <li><strong>Time window.</strong> The narrower the window between deposit
+      and payout, the fewer other payouts sit inside it. We model similar swaps
+      arriving at a prior rate (about 1 per 10 minutes for a major pair, less
+      for rarer routes) and show the result as “1 of N candidate payouts”.
+      The window is estimated settlement plus your chosen delay, plus assumed
+      spacing between split chunks (5–30 minutes per extra chunk). Two more
+      labelled Pairprint assumptions live here: smaller split chunks are
+      modelled as blending into a busier crowd (arrival rate scaled by
+      1 + 0.35 per extra chunk), and the score is always shown with a range
+      from halving and doubling the arrival-rate prior, because the prior is
+      an assumption, not measured volume.</li>
+      <li><strong>Denominations, honestly.</strong> A denomination plan is
+      standard-denomination chunks plus one remainder chunk, so the total
+      payout equals the baseline payout instead of quietly shrinking the
+      swap. The remainder chunk is scored like any other chunk — it is
+      usually the weakest link. Rounding a single chunk does resize the
+      swap, and the panel warns whenever that resize exceeds 2%. Chunks
+      under $5 are marked as below the minimum we treat as reasonably
+      quotable.</li>
+      <li><strong>Route rarity × mode factor.</strong> An exotic pair stands out;
+      a major pair blends in. The mode factor — public 1.0, basic 0.5,
+      advanced 0.25 — is <em>a Pairprint modelling assumption</em>. NEAR's public
+      documentation does not define the difference between basic and advanced,
+      so do not read the factor as a NEAR claim. Amount, timing and addresses
+      do not change with mode, which is the main finding here: the mode hides
+      the middle, your amount and timing give away the ends.</li>
+      <li><strong>Address reuse.</strong> Your honest input, not a detection:
+      fresh 10, used publicly before 60, publicly known as yours 95.</li>
+    </ul>
+    <h3>Limits, stated plainly</h3>
+    <ul>
+      <li>The arrival rate and route-rarity tiers are priors, not live pair
+      volume — the quote API does not expose volume. Comparing plans for the
+      same pair is far more trustworthy than comparing scores across pairs.</li>
+      <li>The model assumes a passive observer who only sees public chains.
+      An observer with solver or relayer data, or one correlating many swaps
+      at once, is stronger than this model.</li>
+      <li>A score of 80 does not mean an 80% chance of being identified.</li>
+      <li>Your deposit on the origin chain and your payout on the destination
+      chain stay public in every mode. Pairprint measures the pairing risk and
+      prices ways to reduce it. It does not make a swap invisible, and no
+      setting here should be read that way.</li>
+    </ul>
+  </section>
+</main>
+
+<footer>
+  <p>Pairprint measures; it does not erase the trail. Built for the BNB Privacy
+  hackathon, NEAR Intents track. Quotes: 1Click API, dry only.</p>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>
