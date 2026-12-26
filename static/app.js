@@ -5,7 +5,68 @@
    inserted as HTML, including upstream error text. */
 
 const $ = (id) => document.getElementById(id);
-const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+let reducedMotion = motionQuery.matches;
+/* SMIL flow particles cannot be stopped from CSS, so pause the SVG
+   timeline itself when reduced motion is on (and if it flips live). */
+function applyReducedMotion() {
+  reducedMotion = motionQuery.matches;
+  const svg = $("observer-diagram");
+  if (svg && svg.pauseAnimations) {
+    if (reducedMotion) svg.pauseAnimations();
+    else svg.unpauseAnimations();
+  }
+}
+if (motionQuery.addEventListener) {
+  motionQuery.addEventListener("change", applyReducedMotion);
+}
+
+/* Spring number animation: critically-damped-ish with a hair of
+   overshoot (Apple damping ~0.85), integrated per frame from the
+   value currently on screen and carrying velocity through a
+   re-target, so flipping modes mid-flight never jumps. */
+const springJobs = new Map();
+function springNumber(key, from, to, render, done) {
+  const prev = springJobs.get(key);
+  if (prev) cancelAnimationFrame(prev.raf);
+  if (reducedMotion || from === to) {
+    springJobs.delete(key);
+    render(to);
+    if (done) done();
+    return;
+  }
+  const job = { value: from, velocity: prev ? prev.velocity : 0, raf: 0 };
+  springJobs.set(key, job);
+  const stiffness = 90, damping = 16;  // settle ~0.8s, tiny overshoot
+  let last = performance.now();
+  const step = (now) => {
+    const dt = Math.min(0.032, (now - last) / 1000);
+    last = now;
+    const accel = stiffness * (to - job.value) - damping * job.velocity;
+    job.velocity += accel * dt;
+    job.value += job.velocity * dt;
+    if (Math.abs(to - job.value) < 0.04 && Math.abs(job.velocity) < 0.6) {
+      springJobs.delete(key);
+      render(to);
+      if (done) done();
+      return;
+    }
+    render(job.value);
+    job.raf = requestAnimationFrame(step);
+  };
+  job.raf = requestAnimationFrame(step);
+}
+function currentSpringValue(key, fallback) {
+  const job = springJobs.get(key);
+  return job ? job.value : fallback;
+}
+/* One-shot WAAPI pop for numerals/labels; silent under reduced motion. */
+function pop(el, scale = 1.06) {
+  if (!el || reducedMotion || !el.animate) return;
+  el.animate(
+    [{ transform: `scale(${scale})` }, { transform: "scale(1)" }],
+    { duration: 380, easing: "cubic-bezier(.34,1.45,.64,1)" });
+}
 
 const state = {
   pairs: [],
@@ -139,20 +200,20 @@ function drawThreads(score) {
     const distance = Math.abs(i - yours);
     const active = distance < activeCandidates;
     const midX = (leftX + rightX) / 2;
-    parts.push(`<path d="M ${leftX} ${ys[yours]} C ${midX} ${ys[yours]}, ${midX} ${y}, ${rightX} ${y}"
+    parts.push(`<path class="thread-cand" d="M ${leftX} ${ys[yours]} C ${midX} ${ys[yours]}, ${midX} ${y}, ${rightX} ${y}"
       fill="none" stroke="#D9A62E" stroke-width="1.8" stroke-dasharray="6 4"
       opacity="${active ? 0.3 + (1 - certainty) * 0.65 : 0.14}"/>`);
   });
   // Your true pairing.
   const midX = (leftX + rightX) / 2;
-  parts.push(`<path d="M ${leftX} ${ys[yours]} C ${midX} ${ys[yours]}, ${midX} ${ys[yours]}, ${rightX} ${ys[yours]}"
-    fill="none" stroke="#E05A4C" stroke-width="${1.5 + certainty * 4.5}"
+  parts.push(`<path class="thread-yours" d="M ${leftX} ${ys[yours]} C ${midX} ${ys[yours]}, ${midX} ${ys[yours]}, ${rightX} ${ys[yours]}"
+    fill="none" stroke="#E05A4C" stroke-dasharray="9 6" stroke-width="${1.5 + certainty * 4.5}"
     opacity="${0.3 + certainty * 0.7}"/>`);
   ys.forEach((y, i) => {
     const isYours = i === yours;
     parts.push(`<circle cx="${leftX}" cy="${y}" r="${isYours ? 8 : 5.5}"
       fill="${isYours ? "#FAFAF8" : "#54625B"}"/>`);
-    parts.push(`<circle cx="${rightX}" cy="${y}" r="${isYours ? 8 : 6}"
+    parts.push(`<circle class="${isYours || Math.abs(i - yours) < activeCandidates ? "dot-pulse" : ""}" cx="${rightX}" cy="${y}" r="${isYours ? 8 : 6}"
       fill="${isYours ? "#E05A4C" : "#D9A62E"}"
       opacity="${isYours || Math.abs(i - yours) < activeCandidates ? 1 : 0.45}"/>`);
     const amount = chunkUsd * neighbourFactors[i];
@@ -201,10 +262,10 @@ function renderScore(score) {
   $("score-warnings").innerHTML = warnings.length
     ? warnings.map((w) => `<p class="score-warning">${esc(w)}</p>`).join("")
     : "";
-  $("components").innerHTML = COMPONENT_META.map(([key, label, weight]) => {
+  $("components").innerHTML = COMPONENT_META.map(([key, label, weight], ci) => {
     const v = score.components[key];
     const cls = v > 60 ? "hot" : v < 30 ? "cool" : "";
-    return `<div class="component"><div class="row">
+    return `<div class="component" data-i="${ci}"><div class="row">
       <span>${esc(label)} <span class="hint light">${esc(weight)}</span></span>
       <span class="value">${esc(v)}</span></div>
       <div class="bar"><div class="${cls}" data-width="${Math.min(100, v)}"></div></div></div>`;
@@ -214,8 +275,16 @@ function renderScore(score) {
     docs do not define basic vs advanced.</p>`;
   // CSP style-src 'self' rejects inline style attributes in markup, so
   // bar widths are set through CSSOM, which the policy allows.
-  document.querySelectorAll("#components .bar > div").forEach((el) => {
-    el.style.width = el.dataset.width + "%";
+  document.querySelectorAll("#components .component").forEach((el) => {
+    el.style.setProperty("--i", el.dataset.i);
+    const bar = el.querySelector(".bar > div");
+    if (bar) bar.style.setProperty("--i", el.dataset.i);
+  });
+  // Widths land next frame so the cascade transition actually runs.
+  requestAnimationFrame(() => {
+    document.querySelectorAll("#components .bar > div").forEach((el) => {
+      el.style.width = el.dataset.width + "%";
+    });
   });
   drawThreads(score);
 }
@@ -228,6 +297,7 @@ function renderScore(score) {
    deployment could not price gets a hatched bar and no dollar label,
    never a priced claim. */
 const MODE_FACTOR_NUM = { public: 1.0, basic: 0.5, advanced: 0.25 };
+const modeLiShown = { public: null, basic: null, advanced: null };
 function renderModeBars() {
   const verdict = state.verdict;
   document.querySelectorAll(".mode-row").forEach((row) => {
@@ -247,14 +317,22 @@ function renderModeBars() {
     }
     const pricedFactor = MODE_FACTOR_NUM[verdict.pricedMode] || 0.5;
     const route = verdict.components.routeRarity;
-    const li = Math.max(0, Math.min(100,
-      verdict.linkabilityIndex - 0.20 * route
-      + 0.20 * (route / pricedFactor) * MODE_FACTOR_NUM[mode]));
+    // The priced mode shows the verdict LI itself, never the strip
+    // arithmetic on rounded components (which can drift 0.1 from it).
+    const li = mode === verdict.pricedMode
+      ? verdict.linkabilityIndex
+      : Math.max(0, Math.min(100,
+        verdict.linkabilityIndex - 0.20 * route
+        + 0.20 * (route / pricedFactor) * MODE_FACTOR_NUM[mode]));
     const band = li > 50 ? "band-danger" : li > 25 ? "band-moderate"
       : "band-low";
     fill.className = "mode-fill " + band + (priced ? "" : " not-priced");
     fill.style.width = li + "%";
-    liEl.textContent = Math.round(li * 10) / 10;
+    const shown = currentSpringValue("mode-" + mode, modeLiShown[mode]);
+    modeLiShown[mode] = li;
+    springNumber("mode-" + mode, shown === null ? 0 : shown, li, (v) => {
+      liEl.textContent = Math.round(v * 10) / 10;
+    });
     usdEl.textContent = priced ? fmtUsd(quote.amountOutUsd) : "not priced";
   });
 }
@@ -262,14 +340,14 @@ function renderModeBars() {
 function renderQuotes(quotes) {
   state.quotes = quotes;
   renderModeBars();
-  $("quote-cards").innerHTML = ["public", "basic", "advanced"].map((mode) => {
+  $("quote-cards").innerHTML = ["public", "basic", "advanced"].map((mode, qi) => {
     const q = quotes[mode];
     if (!q || !q.ok) {
-      return `<article class="quote-card ${mode}"><h3>${esc(MODE_LABEL[mode])}</h3>
+      return `<article class="quote-card ${mode}" data-i="${qi}"><h3>${esc(MODE_LABEL[mode])}</h3>
         <p class="error">${esc(q ? q.error : "No quote.")}</p>
         <p class="factor">Route-signal factor in our model: ${esc(MODE_FACTOR[mode])} (assumption, not a NEAR claim).</p></article>`;
     }
-    return `<article class="quote-card ${mode}"><h3>${esc(MODE_LABEL[mode])}</h3>
+    return `<article class="quote-card ${mode}" data-i="${qi}"><h3>${esc(MODE_LABEL[mode])}</h3>
       <p class="usd">${esc(fmtUsd(q.amountOutUsd))}</p>
       <dl>
         <dt>You send</dt><dd>${esc(fmtUsd(q.amountInUsd))}</dd>
@@ -280,6 +358,10 @@ function renderQuotes(quotes) {
       <p class="factor">Route-signal factor in our model: ${esc(MODE_FACTOR[mode])} (assumption, not a NEAR claim).</p>
       </article>`;
   }).join("");
+  document.querySelectorAll(".quote-card").forEach((el) => {
+    el.style.setProperty("--i", el.dataset.i || 0);
+    pop(el.querySelector(".usd"), 1.05);
+  });
 }
 
 function presetCostText(p) {
@@ -347,7 +429,7 @@ function renderPresets(recs) {
       ? `range ${p.liInterval.low}–${p.liInterval.high}` : "";
     const warnings = (p.warnings || [])
       .map((w) => `<div class="note warning-note">${esc(w)}</div>`).join("");
-    return `<article class="preset">
+    return `<article class="preset" data-i="${i}">
       <div><h3>${esc(p.name)}</h3><div class="li ${p.linkabilityIndex > 50 ? "danger" : p.linkabilityIndex > 25 ? "moderate" : "low"}">LI ${esc(p.linkabilityIndex)}</div>
       <div class="note">${esc(interval)}</div>
       <div class="note">${esc(p.band)}${p.liDrop > 0 ? ` · ${esc(p.liDrop)} points lower` : ""}</div></div>
@@ -360,6 +442,9 @@ function renderPresets(recs) {
       </div>
     </article>`;
   }).join("");
+  document.querySelectorAll(".preset").forEach((el) => {
+    el.style.setProperty("--i", el.dataset.i || 0);
+  });
   document.querySelectorAll("[data-preset]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const p = recs.presets[Number(btn.dataset.preset)];
@@ -369,6 +454,7 @@ function renderPresets(recs) {
       $("jitter").checked = true;
       const radio = document.querySelector(`input[name="mode"][value="${p.mode}"]`);
       if (radio && !radio.disabled) radio.checked = true;
+      positionPill();
       syncOutputs();
       requestScore(false);  // exploring only; the verdict does not move
       document.querySelector(".observer").scrollIntoView(
@@ -467,54 +553,91 @@ const VERDICT_SENTENCE = {
 function updateDiagram(verdict) {
   const mode = verdict.pricedMode
     || (state.checkedInputs ? state.checkedInputs.mode : "basic");
-  $("diagram-mode").textContent = mode;
-  $("diagram-veil").style.opacity =
-    mode === "public" ? "0" : mode === "basic" ? "0.55" : "0.95";
+  const modeEl = $("diagram-mode");
+  if (modeEl.textContent !== mode) {
+    modeEl.textContent = mode;
+    pop(modeEl, 1.18);
+  }
+  const verdictEl = document.querySelector(".verdict");
+  verdictEl.classList.remove("mode-public", "mode-basic", "mode-advanced");
+  verdictEl.classList.add("mode-" + mode);
+  // The veil thickens per mode; public has no veil at all. Advanced
+  // also breathes (CSS) and slows the flow particles below.
+  if (mode !== "advanced") {
+    $("diagram-veil").style.opacity =
+      mode === "public" ? "0" : "0.55";
+  } else {
+    $("diagram-veil").style.opacity = "";
+  }
   $("diagram-center").style.strokeDasharray =
-    mode === "public" ? "2 7" : "7 5";
+    mode === "public" ? "2 7" : mode === "basic" ? "7 5" : "10 4";
+  $("diagram-center").style.strokeWidth =
+    mode === "advanced" ? "3.4px" : "2.4px";
   const li = verdict.linkabilityIndex;
   const main = $("thread-main");
   main.style.strokeWidth = (2 + (li / 100) * 8) + "px";
   main.style.opacity = String(0.35 + (li / 100) * 0.65);
+  // The pairing thread flows faster the easier you are to pair.
+  main.style.animationDuration = (2.4 - (li / 100) * 1.5) + "s";
+  // Flow particles: public runs straight through, the veil slows
+  // the middle. Retime SMIL in place; begin offsets keep spacing.
+  const flowDur = mode === "public" ? 1.35 : mode === "basic" ? 2.2 : 3.4;
+  document.querySelectorAll(".flow-dot animateMotion").forEach((anim, i) => {
+    anim.setAttribute("dur", flowDur + "s");
+    anim.setAttribute("begin", (-(i % 3) * flowDur / 3
+      - (i >= 3 ? flowDur * 0.16 : 0)) + "s");
+  });
+  document.querySelectorAll(".flow-out").forEach((dot) => {
+    dot.style.opacity = String(0.45 + (li / 100) * 0.55);
+  });
+  // The observer's pupil drifts toward your payout as LI rises,
+  // and back to the veil when pairing gets hard.
+  $("diagram-pupil").style.transform =
+    `translate(${(li / 100) * 11 - 3}px, ${(li / 100) * 4}px)`;
   // Active candidates: your payout plus the competing ones. The
-  // further a dot sits from yours, the fainter its thread.
+  // further a dot sits from yours, the fainter its thread. Active
+  // dots pulse with a stagger; threads fade in sequence.
   const candidates = Math.max(1, Math.min(7,
     Math.round(verdict.candidatePayouts || 0) + 1));
   document.querySelectorAll(".candidate-dot").forEach((dot) => {
     const distance = Math.abs(Number(dot.dataset.i) - 3);
-    dot.style.opacity = distance < candidates ? "1" : "0.62";
+    const active = distance < candidates;
+    dot.style.opacity = active ? "1" : "0.62";
+    dot.classList.toggle("is-active", active);
+    dot.style.animationDelay = (distance * 0.28) + "s";
+    dot.style.transitionDelay = (distance * 70) + "ms";
   });
   document.querySelectorAll(".thread-candidate").forEach((thread) => {
     const distance = Math.abs(Number(thread.dataset.i) - 3);
     const active = distance < candidates;
     thread.style.opacity = active
       ? String(0.45 + (1 - li / 100) * 0.55) : "0.34";
+    thread.style.transitionDelay = (distance * 70) + "ms";
   });
 }
 
-/* LI numeral counts to its new value with the same easing as the
-   gauge; instant under reduced motion. */
-let liAnimation = null;
+/* LI numeral springs to its new value: from zero when the first
+   live result lands, from the on-screen value (velocity carried)
+   when the mode flips mid-flight. Instant under reduced motion.
+   The whole numeral breathes with the spring's speed. */
 function animateLi(target) {
   const el = $("verdict-li");
-  const from = state.displayedLi;
+  const from = currentSpringValue("verdict-li", state.displayedLi);
   state.displayedLi = target;
-  if (reducedMotion || from === null || from === target) {
+  springNumber("verdict-li", from === null ? 0 : from, target, (v) => {
+    el.textContent = Math.round(v * 10) / 10;
+    if (!reducedMotion) {
+      const stretch = 1 + Math.min(0.035, Math.abs(target - v) / 900);
+      el.parentElement.style.transform = `scale(${stretch})`;
+    }
+  }, () => {
     el.textContent = target;
-    return;
-  }
-  cancelAnimationFrame(liAnimation);
-  const start = performance.now();
-  const duration = 550;
-  const step = (now) => {
-    const t = Math.min(1, (now - start) / duration);
-    const eased = 1 - Math.pow(1 - t, 4);
-    const value = from + (target - from) * eased;
-    el.textContent = Math.round(value * 10) / 10;
-    if (t < 1) liAnimation = requestAnimationFrame(step);
-    else el.textContent = target;
-  };
-  liAnimation = requestAnimationFrame(step);
+    el.parentElement.style.transform = "";
+    const marker = $("li-gauge-marker");
+    marker.classList.remove("landed");
+    void marker.offsetWidth;
+    marker.classList.add("landed");
+  });
 }
 
 function renderVerdict(verdict, recs) {
@@ -524,13 +647,15 @@ function renderVerdict(verdict, recs) {
   const stamp = $("stamp");
   stamp.textContent = verdict.band;
   stamp.className = "stamp " + band;
+  void stamp.offsetWidth;  // restart the slam on every verdict
+  stamp.classList.add("slam");
   // The one-second read: stamp, giant LI, observer diagram and gauge
   // all carry the same band. One short sentence; no paragraphs here.
   animateLi(verdict.linkabilityIndex);
   $("verdict-sentence").textContent =
     VERDICT_SENTENCE[verdict.band] || "";
-  $("li-gauge-marker").style.left =
-    Math.max(0, Math.min(100, verdict.linkabilityIndex)) + "%";
+  document.querySelector(".li-gauge").style.setProperty("--li",
+    Math.max(0, Math.min(100, verdict.linkabilityIndex)));
   const verdictEl = document.querySelector(".verdict");
   verdictEl.classList.remove("band-danger", "band-moderate", "band-low");
   verdictEl.classList.add("band-" + band);
@@ -605,7 +730,7 @@ function renderFix(verdict, recs) {
     const isRemainder = remainderUsd !== null && i === chunks.length - 1
       && Math.abs(chunk - remainderUsd) < 0.005;
     return `<div class="chunk-block${isRemainder ? " remainder" : ""}"` +
-      ` data-grow="${chunk}" data-height="${Math.round(
+      ` data-i="${i}" data-grow="${chunk}" data-height="${Math.round(
         (chunk / maxChunk) * heightJitter[i % heightJitter.length])}"` +
       ` title="${esc(fmtUsd(chunk))}"></div>`;
   }).join("");
@@ -617,7 +742,7 @@ function renderFix(verdict, recs) {
     const at = (balanced.delayMinutes || 0)
       + i * (balanced.spacingMinutes || 0);
     const pct = Math.min(100, (at / totalMinutes) * 100);
-    return `<span class="timeline-tick" data-left="${pct}"></span>`;
+    return `<span class="timeline-tick" data-i="${i}" data-left="${pct}"></span>`;
   }).join("");
   const delayLabel = balanced.delayMinutes
     ? `<span class="timeline-delay-label">wait ${esc(fmtDelay(balanced.delayMinutes))}</span>`
@@ -667,11 +792,29 @@ function renderFix(verdict, recs) {
     costChip + `</div>` + warnings;
   // Proportional widths/heights/positions through CSSOM (CSP).
   document.querySelectorAll(".chunk-block").forEach((el) => {
+    el.style.setProperty("--i", el.dataset.i || 0);
     el.style.flexGrow = el.dataset.grow;
     el.style.height = el.dataset.height + "%";
   });
   document.querySelectorAll(".timeline-tick").forEach((el) => {
+    el.style.setProperty("--i", el.dataset.i || 0);
     el.style.left = el.dataset.left + "%";
+  });
+  // Fix LI counts down from the verdict LI; totals count up to the
+  // equal amounts so the equality is felt, not just read.
+  const fixTo = document.querySelector(".fix-li-to");
+  if (fixTo) {
+    springNumber("fix-li", verdict.linkabilityIndex,
+      balanced.linkabilityIndex, (v) => {
+        fixTo.textContent = Math.round(v * 10) / 10;
+      }, () => { fixTo.textContent = balanced.linkabilityIndex; });
+  }
+  document.querySelectorAll(".fix-total").forEach((el, ti) => {
+    const target = ti === 0 ? balanced.baselinePayoutUsd
+      : balanced.totalPayoutUsd;
+    springNumber("fix-total-" + ti, 0, target, (v) => {
+      el.textContent = fmtUsd(v);
+    }, () => { el.textContent = fmtUsd(target); });
   });
   const delayEl = document.querySelector(".timeline-delay");
   if (delayEl) delayEl.style.width = delayEl.dataset.width + "%";
@@ -734,6 +877,10 @@ async function copyCheckLink() {
         setTimeout(() => reject(new Error("clipboard timeout")), 800)),
     ]);
     fallback.hidden = true;
+    const copyBtn = $("copy-check-link");
+    copyBtn.classList.add("copied");
+    pop(copyBtn, 1.14);
+    setTimeout(() => copyBtn.classList.remove("copied"), 1600);
     status.className = "status";
     status.textContent =
       "Link copied. It carries only the planned inputs; the verdict " +
@@ -798,6 +945,8 @@ async function analyze() {
   const previousVerdict = state.verdict;
   const previousRecs = state.recommendations;
   btn.disabled = true;
+  btn.classList.add("is-busy");
+  document.querySelector(".verdict").classList.add("is-loading");
   status.className = "status check-status sr-only";
   status.textContent = "";
   $("verdict-error").hidden = true;
@@ -812,7 +961,7 @@ async function analyze() {
     $("verdict-li").textContent = "–";
     state.displayedLi = null;
     $("verdict-sentence").textContent = "";
-    $("li-gauge-marker").style.left = "0%";
+    document.querySelector(".li-gauge").style.setProperty("--li", 0);
     document.querySelector(".verdict").classList.remove(
       "band-danger", "band-moderate", "band-low", "settled");
     $("verdict-headline").textContent = "";
@@ -862,6 +1011,7 @@ async function analyze() {
     state.verdictLambda = 1;
     state.checkedInputs = inputs;
     setConfidentialAvailable(data.confidentialAvailable);
+    positionPill();
     // checkedInputs keeps the mode the user asked for. If confidential
     // pricing failed, the verdict says which mode was actually priced
     // (pricedMode) instead of quietly relabelling the plan public.
@@ -893,7 +1043,9 @@ async function analyze() {
     const detail = /[.!?]$/.test(human) ? human : human + ".";
     const errorText =
       `Couldn't price this swap live. ${detail} ` +
-      "No verdict without live quotes — try again.";
+      (previousVerdict
+        ? "The verdict below is from the previous live quotes."
+        : "No verdict without live quotes — try again.");
     $("verdict-loading").textContent = "";
     $("verdict-loading-wrap").hidden = true;
     if (previousVerdict) {
@@ -906,7 +1058,7 @@ async function analyze() {
       $("verdict-li").textContent = "–";
       state.displayedLi = null;
       $("verdict-sentence").textContent = "";
-      $("li-gauge-marker").style.left = "0%";
+      document.querySelector(".li-gauge").style.setProperty("--li", 0);
       $("fix-summary").innerHTML =
         "<p class=\"fix-waiting\">No fix plan without live quotes. " +
         "Check again in a moment.</p>";
@@ -921,6 +1073,8 @@ async function analyze() {
   } finally {
     clearTimeout(progressTimer);
     btn.disabled = false;
+    btn.classList.remove("is-busy");
+    document.querySelector(".verdict").classList.remove("is-loading");
   }
 }
 
@@ -955,9 +1109,51 @@ function applyDeepLink(pairs) {
   if (["fresh", "reused", "known"].includes(reuse)) $("reuse").value = reuse;
 }
 
+/* Segmented pill: measured from the checked label and sprung to it
+   on every mode change; re-measured on resize and when confidential
+   modes enable/disable. The radios stay the real control. */
+function positionPill(animate = true) {
+  const seg = document.querySelector(".segmented");
+  const pill = seg ? seg.querySelector(".segmented-pill") : null;
+  const checked = seg
+    ? seg.querySelector(".radio:has(input:checked)") : null;
+  if (!seg || !pill || !checked) return;
+  if (!animate) pill.style.transitionDuration = "0ms";
+  pill.style.width = checked.offsetWidth + "px";
+  pill.style.transform =
+    `translate(${checked.offsetLeft}px, -50%)`;
+  seg.classList.add("pill-ready");
+  if (!animate) {
+    void pill.offsetWidth;
+    pill.style.transitionDuration = "";
+  }
+}
+
+/* Scroll reveal once per section; armed only when IO exists and
+   motion is welcome, so content is never hidden without a reveal. */
+function armReveal() {
+  if (reducedMotion || !("IntersectionObserver" in window)) return;
+  const targets = document.querySelectorAll(
+    "section.explore, section.quotes, section.plans, "
+    + "section.builders, section.method, .verdict-details");
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => {
+      if (entry.isIntersecting) {
+        entry.target.classList.add("inview");
+        io.unobserve(entry.target);
+      }
+    });
+  }, { threshold: 0.08, rootMargin: "0px 0px -40px 0px" });
+  targets.forEach((el) => { el.classList.add("reveal"); io.observe(el); });
+}
+
 async function init() {
   syncOutputs();
   drawThreads(null);
+  applyReducedMotion();
+  positionPill(false);
+  armReveal();
+  window.addEventListener("resize", () => positionPill(false));
   const res = await fetch("/api/pairs");
   const data = await res.json();
   state.pairs = data.pairs;
@@ -970,6 +1166,7 @@ async function init() {
   }).join("");
   applyDeepLink(data.pairs);
   setConfidentialAvailable(data.confidentialAvailable);
+  positionPill(false);
   const syncPair = () => {
     const pair = state.pairs.find((p) => p.id === $("pair").value);
     if (pair) {
@@ -981,9 +1178,13 @@ async function init() {
   $("pair").addEventListener("change", syncPair);
   $("amount").addEventListener("input", refreshStale);
   ["split", "delay", "denomination", "jitter", "lambda"].forEach((id) =>
-    $(id).addEventListener("input", () => { syncOutputs(); requestScore(false); }));
+    $(id).addEventListener("input", () => {
+      syncOutputs();
+      pop(document.querySelector(`label[for="${id}"] output`), 1.12);
+      requestScore(false);
+    }));
   document.querySelectorAll('input[name="mode"]').forEach((el) =>
-    el.addEventListener("change", () => requestScore(true)));
+    el.addEventListener("change", () => { positionPill(); requestScore(true); }));
   $("reuse").addEventListener("change", () => requestScore(true));
   $("analyze").addEventListener("click", analyze);
   $("export-fix").addEventListener("click", () => {

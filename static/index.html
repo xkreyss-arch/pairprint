@@ -43,6 +43,7 @@
     <fieldset class="check-field check-mode">
       <legend class="sr-only">Mode</legend>
       <div class="segmented">
+        <span class="segmented-pill" aria-hidden="true"></span>
         <label class="radio"><input type="radio" name="mode" value="public"><span>Public</span></label>
         <label class="radio"><input type="radio" name="mode" value="basic" checked><span>Basic</span></label>
         <label class="radio"><input type="radio" name="mode" value="advanced"><span>Advanced</span></label>
@@ -90,9 +91,9 @@
         <!-- observer eye + sight lines to the public ends -->
         <g class="diagram-eye" aria-hidden="true">
           <path d="M252 30 Q280 8 308 30 Q280 52 252 30 Z" fill="none" stroke="#5A6560" stroke-width="2.4"/>
-          <circle cx="280" cy="30" r="7" fill="#10161A"/>
-          <path d="M258 40 L86 122" fill="none" stroke="#5A6560" stroke-width="1.4" stroke-dasharray="3 6" opacity="0.55"/>
-          <path d="M302 40 L452 122" fill="none" stroke="#5A6560" stroke-width="1.4" stroke-dasharray="3 6" opacity="0.55"/>
+          <circle id="diagram-pupil" cx="280" cy="30" r="7" fill="#10161A"/>
+          <path class="sight-line" d="M258 40 L86 122" fill="none" stroke="#5A6560" stroke-width="1.4" stroke-dasharray="3 6" opacity="0.55"/>
+          <path class="sight-line" d="M302 40 L452 122" fill="none" stroke="#5A6560" stroke-width="1.4" stroke-dasharray="3 6" opacity="0.55"/>
         </g>
         <!-- candidate threads (centre -> each candidate payout) -->
         <g fill="none" stroke="#96650A" stroke-width="2.2" stroke-dasharray="6 5">
@@ -113,8 +114,21 @@
         <rect id="diagram-veil" x="230" y="76" width="100" height="128" rx="16" fill="url(#veil)"/>
         <text id="diagram-mode" x="280" y="148" text-anchor="middle"
               font-size="24" font-weight="700" fill="#10161A">basic</text>
+        <!-- Flow particles: value visibly travels deposit -> veil ->
+             payout. SMIL motion along the threads; app.js retimes it
+             per mode (the veil slows the middle) and pauses it under
+             prefers-reduced-motion. -->
+        <g aria-hidden="true">
+          <circle class="flow-dot flow-in" r="5" fill="#10161A"><animateMotion dur="2.2s" begin="-0s" repeatCount="indefinite" path="M84 140 L230 140"/></circle>
+          <circle class="flow-dot flow-in" r="5" fill="#10161A"><animateMotion dur="2.2s" begin="-0.73s" repeatCount="indefinite" path="M84 140 L230 140"/></circle>
+          <circle class="flow-dot flow-in" r="5" fill="#10161A"><animateMotion dur="2.2s" begin="-1.46s" repeatCount="indefinite" path="M84 140 L230 140"/></circle>
+          <circle class="flow-dot flow-out" r="5.5" fill="#A96F0A"><animateMotion dur="2.2s" begin="-0.35s" repeatCount="indefinite" path="M330 140 L452 140"/></circle>
+          <circle class="flow-dot flow-out" r="5.5" fill="#A96F0A"><animateMotion dur="2.2s" begin="-1.08s" repeatCount="indefinite" path="M330 140 L452 140"/></circle>
+          <circle class="flow-dot flow-out" r="5.5" fill="#A96F0A"><animateMotion dur="2.2s" begin="-1.81s" repeatCount="indefinite" path="M330 140 L452 140"/></circle>
+        </g>
         <!-- deposit end -->
-        <circle cx="70" cy="140" r="14" fill="#FFFFFF" stroke="#10161A" stroke-width="4"/>
+        <circle id="deposit-dot" cx="70" cy="140" r="14" fill="#FFFFFF" stroke="#10161A" stroke-width="4"/>
+        <circle id="deposit-ring" cx="70" cy="140" r="20" fill="none" stroke="#10161A" stroke-width="2" opacity="0.35"/>
         <text x="70" y="184" text-anchor="middle" font-size="20" font-weight="600" fill="#5A6560">public deposit</text>
         <!-- candidate payout dots; index 3 is yours -->
         <g>

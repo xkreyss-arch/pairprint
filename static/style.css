@@ -348,12 +348,14 @@ section.method { margin-top: 64px; scroll-margin-top: 84px; }
   font-variant-numeric: tabular-nums;
 }
 .fix-li-from {
+  min-width: 3.4ch; /* count-up digit changes must not shove the row */
   font-size: clamp(34px, 4vw, 46px); font-weight: 800; color: #8A968F;
   letter-spacing: -0.04em; text-decoration: line-through;
   text-decoration-thickness: 3px; text-decoration-color: var(--danger);
 }
 .fix-arrow { align-self: center; flex: none; }
 .fix-li-to {
+  min-width: 3.2ch;
   font-size: clamp(52px, 6vw, 72px); font-weight: 800; color: #fff;
   letter-spacing: -0.045em; line-height: 1;
 }
@@ -400,6 +402,7 @@ section.method { margin-top: 64px; scroll-margin-top: 84px; }
   margin-top: 20px; font-variant-numeric: tabular-nums;
 }
 .fix-total {
+  min-width: 5.8ch;
   font-size: clamp(30px, 3.6vw, 42px); font-weight: 800; color: #fff;
   letter-spacing: -0.035em; line-height: 1;
 }
@@ -762,6 +765,402 @@ footer {
   .fix-total { font-size: 24px; }
   .chunk-row { height: 36px; gap: 4px; }
 }
+
+/* ============================================================ v4 motion
+   Deliberate motion system (Linear/Arc register): one orchestrated
+   arrival, springs that overshoot a hair and settle, stagger in the
+   50-100ms band, perpetual micro-loops only where the instrument is
+   alive (flow, pulse, ripple). Transform/opacity throughout; the
+   gauge rides a registered custom property so it can spring without
+   layout. Everything below dies under prefers-reduced-motion. */
+:root {
+  --spring: cubic-bezier(.34, 1.45, .64, 1);   /* slight overshoot */
+  --spring-soft: cubic-bezier(.22, 1.18, .36, 1);
+  --ease-out: cubic-bezier(.16, 1, .3, 1);
+}
+@property --li {
+  syntax: "<number>"; inherits: true; initial-value: 0;
+}
+
+/* One orchestrated page arrival: masthead, check bar, verdict, fix. */
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(14px) scale(.995); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.masthead { animation: rise-in 560ms var(--ease-out) both; }
+.check-bar { animation: rise-in 560ms var(--ease-out) 70ms both; }
+.verdict { animation: rise-in 620ms var(--ease-out) 140ms both; }
+.fix { animation: rise-in 620ms var(--ease-out) 210ms both; }
+.mode-strip { animation: rise-in 620ms var(--ease-out) 290ms both; }
+
+/* Scroll reveal, armed by JS only (no-JS keeps everything visible). */
+.reveal { opacity: 0; transform: translateY(22px); }
+.reveal.inview {
+  opacity: 1; transform: translateY(0);
+  transition-property: opacity, transform;
+  transition-duration: 640ms; transition-timing-function: var(--ease-out);
+}
+
+/* Buttons: lift on hover, tactile press, sheen on the primary CTA. */
+button {
+  transition-property: transform, background-color, color, opacity,
+    box-shadow;
+  transition-duration: 180ms; transition-timing-function: var(--ease-out);
+}
+button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px -8px rgba(16, 22, 26, .45);
+}
+button:active:not(:disabled) {
+  transform: translateY(0) scale(.96); transition-duration: 80ms;
+}
+.cta-primary { position: relative; overflow: hidden; }
+.cta-primary::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(105deg, transparent 35%,
+    rgba(16, 22, 26, .12) 50%, transparent 65%);
+  transform: translateX(-120%);
+  transition-property: transform; transition-duration: 650ms;
+  transition-timing-function: var(--ease-out);
+}
+.cta-primary:hover:not(:disabled)::after { transform: translateX(120%); }
+/* Busy state: spinner rides inside the analyze button. */
+#analyze.is-busy { padding-left: 42px; position: relative; }
+#analyze.is-busy::before {
+  content: ""; position: absolute; left: 16px; top: 50%;
+  width: 16px; height: 16px; margin-top: -9px; border-radius: 50%;
+  border: 2.5px solid rgba(255, 255, 255, .35);
+  border-top-color: #fff; animation: spin 700ms linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Fields answer focus with a ring, not just a colour swap. */
+.check-bar select, .check-bar input[type="number"] {
+  transition-property: border-color, background-color, box-shadow;
+  transition-duration: 180ms; transition-timing-function: var(--ease-out);
+}
+.check-bar select:focus, .check-bar input[type="number"]:focus {
+  border-color: var(--ink); background: var(--surface);
+  box-shadow: 0 0 0 4px rgba(20, 88, 180, .16);
+  outline: none;
+}
+
+/* Segmented control: one ink pill springs between modes. JS measures
+   and positions it (CSSOM); until then the checked label paints. */
+.segmented { position: relative; }
+.segmented-pill {
+  position: absolute; top: 50%; left: 0; height: 44px;
+  width: 0; border-radius: 999px; background: var(--ink);
+  opacity: 0; pointer-events: none;
+  transition-property: transform, width, opacity;
+  transition-duration: 420ms; transition-timing-function: var(--spring);
+  will-change: transform;
+}
+.segmented.pill-ready .segmented-pill { opacity: 1; }
+.segmented.pill-ready .radio:has(input:checked) { background: transparent; }
+.segmented .radio { position: relative; z-index: 1; }
+.segmented .radio span {
+  transition-property: transform; transition-duration: 160ms;
+  transition-timing-function: var(--ease-out);
+}
+.segmented .radio:active span { transform: scale(.93); }
+.segmented .radio:hover:not(:has(input:checked)) span {
+  transform: translateY(-1px);
+}
+
+/* Top nav underline slides in; wordmark thread redraws on hover. */
+.topnav a { position: relative; }
+.topnav a::after {
+  content: ""; position: absolute; left: 10px; right: 10px; bottom: 4px;
+  height: 2px; border-radius: 2px; background: var(--danger);
+  transform: scaleX(0); transform-origin: left;
+  transition-property: transform; transition-duration: 260ms;
+  transition-timing-function: var(--spring-soft);
+}
+.topnav a:hover::after { transform: scaleX(1); }
+.pair-mark { transition-property: transform; transition-duration: 320ms;
+  transition-timing-function: var(--spring); }
+.wordmark:hover .pair-mark { transform: rotate(-6deg) scale(1.08); }
+
+/* Stamp slams in: overshoot, squash, settle at its resting tilt,
+   with one expanding ring. Re-armed by JS on every verdict. */
+.stamp { position: relative; }
+.stamp.slam { animation: stamp-slam 460ms var(--spring) both; }
+.stamp.slam::after {
+  content: ""; position: absolute; inset: -2px; border-radius: 999px;
+  border: 2px solid currentColor; pointer-events: none;
+  animation: stamp-ring 560ms var(--ease-out) both;
+}
+@keyframes stamp-slam {
+  0% { opacity: 0; transform: rotate(-7deg) scale(1.65); }
+  55% { opacity: 1; transform: rotate(-.4deg) scale(.94); }
+  78% { transform: rotate(-1.8deg) scale(1.03); }
+  100% { opacity: 1; transform: rotate(-1.2deg) scale(1); }
+}
+@keyframes stamp-ring {
+  from { opacity: .55; transform: scale(1); }
+  to { opacity: 0; transform: scale(1.28, 1.7); }
+}
+
+/* LI numeral: band colour cross-fades while the spring count runs. */
+.li-number {
+  transition-property: color, opacity; transition-duration: 650ms;
+  transition-timing-function: var(--ease-out);
+  transform-origin: left center; will-change: transform;
+}
+.verdict-sentence { transition-property: opacity, transform;
+  transition-duration: 400ms; transition-timing-function: var(--ease-out); }
+
+/* Gauge marker springs along the track on the registered property.
+   Transform, not left: animating left is a layout shift every frame
+   (measured CLS 0.10-0.14 on load); cqw tracks the gauge width. */
+.li-gauge { --li: 0; container-type: inline-size; }
+.li-gauge-marker {
+  left: calc(var(--li) * 1%);
+  transition: --li 780ms var(--spring), border-color 500ms var(--ease-out);
+}
+@supports (width: 1cqw) {
+  .li-gauge-marker {
+    left: 0;
+    transform: translate(calc(var(--li) * 1cqw - 50%), -50%);
+  }
+}
+.verdict.band-danger .li-gauge-marker { border-color: var(--danger); }
+.verdict.band-moderate .li-gauge-marker { border-color: var(--moderate); }
+.verdict.band-low .li-gauge-marker { border-color: var(--low); }
+.li-gauge-marker::after {
+  content: ""; position: absolute; inset: -9px; border-radius: 50%;
+  border: 2px solid currentColor; opacity: 0; pointer-events: none;
+}
+.li-gauge-marker.landed::after { animation: stamp-ring 620ms var(--ease-out) both; }
+
+/* Observer diagram, alive: flow particles, pulsing candidates,
+   rippling ends, a blinking eye whose pupil follows the risk,
+   marching sight lines, veil that breathes per mode. */
+#thread-in { stroke-dasharray: 10 7; animation: thread-flow 1.9s linear infinite; }
+#thread-main {
+  transition-property: stroke, stroke-width, opacity;
+  transition-duration: 650ms; transition-timing-function: var(--spring-soft);
+}
+.thread-candidate {
+  animation: thread-flow 2.6s linear infinite;
+  transition-property: opacity; transition-duration: 650ms;
+  transition-timing-function: var(--ease-out);
+}
+.sight-line { animation: sight-flow 1.8s linear infinite; }
+@keyframes sight-flow { to { stroke-dashoffset: -18; } }
+.flow-dot { transition-property: fill, opacity; transition-duration: 500ms; }
+.verdict.band-danger .flow-out { fill: var(--danger); }
+.verdict.band-moderate .flow-out { fill: var(--moderate); }
+.verdict.band-low .flow-out { fill: var(--low); }
+.candidate-dot {
+  transform-box: fill-box; transform-origin: center;
+  transition-property: opacity; transition-duration: 600ms;
+  transition-timing-function: var(--ease-out);
+}
+.candidate-dot.is-active { animation: dot-pulse 2.4s ease-in-out infinite; }
+@keyframes dot-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.28); }
+}
+#payout-dot { transform-box: fill-box; transform-origin: center;
+  animation: dot-pulse 1.9s ease-in-out infinite; }
+#payout-ring, #deposit-ring {
+  transform-box: fill-box; transform-origin: center;
+  animation: ring-ripple 2.6s var(--ease-out) infinite;
+}
+#deposit-ring { animation-delay: 1.3s; }
+@keyframes ring-ripple {
+  0% { transform: scale(.72); opacity: .55; }
+  70% { opacity: 0; }
+  100% { transform: scale(1.45); opacity: 0; }
+}
+.diagram-eye { transform-box: fill-box; transform-origin: center;
+  animation: eye-blink 5.2s ease-in-out infinite; }
+@keyframes eye-blink {
+  0%, 92%, 100% { transform: scaleY(1); }
+  95% { transform: scaleY(.12); }
+}
+#diagram-pupil {
+  transition-property: transform; transition-duration: 700ms;
+  transition-timing-function: var(--spring);
+}
+#diagram-center {
+  transition-property: stroke-width, opacity; transition-duration: 650ms;
+  transition-timing-function: var(--ease-out);
+}
+#diagram-veil {
+  transition-property: opacity; transition-duration: 750ms;
+  transition-timing-function: var(--ease-out);
+}
+.verdict.mode-advanced #diagram-veil { animation: veil-breathe 3.6s ease-in-out infinite; }
+@keyframes veil-breathe {
+  0%, 100% { opacity: .95; }
+  50% { opacity: .78; }
+}
+#diagram-mode { transform-box: fill-box; transform-origin: center; }
+
+/* Loading is alive: veil breathes, stamp pulses, bar shimmers. */
+.verdict.is-loading .stamp { animation: loading-pulse 1.15s ease-in-out infinite; }
+.verdict.is-loading #diagram-veil { animation: veil-breathe 1.6s ease-in-out infinite; }
+.verdict.is-loading #thread-main { animation-duration: .8s; }
+@keyframes loading-pulse {
+  0%, 100% { opacity: 1; transform: rotate(-1.2deg) scale(1); }
+  50% { opacity: .55; transform: rotate(-1.2deg) scale(.97); }
+}
+.loading-bar-fill {
+  background: linear-gradient(90deg, var(--ink) 55%, #4A5850 80%, var(--ink));
+  background-size: 200% 100%;
+  animation: loading-slide 1.15s var(--ease-out) infinite alternate,
+    shimmer 1.4s linear infinite;
+}
+@keyframes shimmer { to { background-position: -200% 0; } }
+.fix-waiting::after {
+  content: ""; animation: waiting-dots 1.4s steps(4) infinite;
+}
+@keyframes waiting-dots {
+  0% { content: ""; } 25% { content: "."; }
+  50% { content: ".."; } 75% { content: "..."; }
+}
+.quote-card .loading-note, #preset-rows .loading-note {
+  position: relative; overflow: hidden; border-radius: 8px;
+}
+.quote-card .loading-note::after, #preset-rows .loading-note::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(100deg, transparent 30%,
+    rgba(16, 22, 26, .07) 50%, transparent 70%);
+  transform: translateX(-100%); animation: skeleton-sweep 1.5s var(--ease-out) infinite;
+}
+@keyframes skeleton-sweep { to { transform: translateX(100%); } }
+
+/* Fix: chunks spring up one by one, timeline draws, ticks pop,
+   totals and chip land in sequence. --i set via CSSOM. */
+.chunk-block {
+  transform-origin: bottom center;
+  animation: chunk-in 620ms var(--spring) backwards;
+  animation-delay: calc(var(--i, 0) * 85ms);
+  transition-property: flex-grow, height, opacity, filter, transform;
+  transition-duration: 300ms; transition-timing-function: var(--ease-out);
+}
+.chunk-block:hover { filter: brightness(1.18); transform: translateY(-3px); }
+@keyframes chunk-in {
+  from { transform: scaleY(0); opacity: 0; }
+  to { transform: scaleY(1); opacity: 1; }
+}
+.chunk-block:nth-child(odd) { animation-name: chunk-in-odd; }
+@keyframes chunk-in-odd {
+  from { transform: scaleY(0); opacity: 0; }
+  to { transform: scaleY(1); opacity: .82; }
+}
+.timeline-delay {
+  transform-origin: left center;
+  animation: timeline-draw 700ms var(--ease-out) 260ms both;
+}
+@keyframes timeline-draw {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+.timeline-tick {
+  animation: tick-pop 420ms var(--spring) backwards;
+  animation-delay: calc(300ms + var(--i, 0) * 85ms);
+}
+@keyframes tick-pop {
+  from { opacity: 0; transform: translateX(-50%) scaleY(0); }
+  to { opacity: 1; transform: translateX(-50%) scaleY(1); }
+}
+.fix-li-row > *, .fix-totals > * {
+  animation: rise-in 520ms var(--spring-soft) both;
+}
+.fix-li-from { animation-delay: 40ms; }
+.fix-arrow { animation-delay: 130ms; }
+.fix-li-to { animation-delay: 210ms; }
+.fix-caption { animation-delay: 300ms; }
+.fix-total.before { animation-delay: 380ms; }
+.fix-eq { animation-delay: 450ms; }
+.fix-total:not(.before) { animation-delay: 520ms; }
+.cost-chip { animation-delay: 610ms; }
+.fix-arrow path {
+  stroke-dasharray: 60; stroke-dashoffset: 60;
+  animation: arrow-draw 520ms var(--ease-out) 180ms both;
+}
+@keyframes arrow-draw { to { stroke-dashoffset: 0; } }
+.copy-icon { transition-property: transform, background-color, color;
+  transition-duration: 220ms; transition-timing-function: var(--spring-soft); }
+.copy-icon:hover:not(:disabled) { transform: rotate(-8deg) scale(1.08); }
+.copy-icon.copied { color: #7BD8B2; border-color: rgba(123, 216, 178, .7); }
+
+/* Mode bars cascade: fill springs with stagger, row lifts on hover,
+   the selected row nudges its name. */
+.mode-row {
+  transition-property: border-color, background-color, transform,
+    box-shadow;
+  transition-duration: 320ms; transition-timing-function: var(--ease-out);
+}
+.mode-row:hover { transform: translateX(4px); background: var(--paper); }
+.mode-row .mode-name {
+  transition-property: transform; transition-duration: 380ms;
+  transition-timing-function: var(--spring);
+}
+.mode-row.selected .mode-name { transform: translateX(3px) scale(1.04); }
+.mode-fill {
+  transition-property: width, background-color;
+  transition-duration: 820ms; transition-timing-function: var(--spring-soft);
+}
+.mode-row:nth-child(1) .mode-fill { transition-delay: 0ms; }
+.mode-row:nth-child(2) .mode-fill { transition-delay: 95ms; }
+.mode-row:nth-child(3) .mode-fill { transition-delay: 190ms; }
+.mode-li { transition-property: color; transition-duration: 500ms; }
+
+/* Cards and presets stagger in and lift on hover. */
+.quote-card, .preset {
+  animation: rise-in 580ms var(--ease-out) backwards;
+  animation-delay: calc(var(--i, 0) * 90ms);
+  transition-property: transform, box-shadow, border-color;
+  transition-duration: 260ms; transition-timing-function: var(--ease-out);
+}
+.quote-card:hover, .preset:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 16px 34px -18px rgba(16, 22, 26, .35);
+  border-color: #C9D2CB;
+}
+.quote-card .usd { transform-origin: left center; }
+
+/* Explore: component bars cascade, sliders answer the hand,
+   observer threads flow and pulse (classes from drawThreads). */
+.component { animation: rise-in 480ms var(--ease-out) backwards;
+  animation-delay: calc(var(--i, 0) * 70ms); }
+.bar > div {
+  transition-property: width, background-color;
+  transition-duration: 640ms; transition-timing-function: var(--spring-soft);
+  transition-delay: calc(var(--i, 0) * 70ms);
+}
+.desk input[type="range"] { transition-property: opacity; }
+.desk input[type="range"]::-webkit-slider-thumb {
+  transition-property: transform; transition-duration: 160ms;
+  transition-timing-function: var(--spring);
+}
+.desk input[type="range"]:hover::-webkit-slider-thumb { transform: scale(1.25); }
+.desk input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.45); }
+.desk label output { display: inline-block; }
+#threads .thread-yours { animation: thread-flow 1.5s linear infinite; }
+#threads .thread-cand { animation: thread-flow 2.8s linear infinite; }
+#threads .dot-pulse {
+  transform-box: fill-box; transform-origin: center;
+  animation: dot-pulse 2.4s ease-in-out infinite;
+}
+.exploring-score { transition-property: color, opacity;
+  transition-duration: 300ms; }
+
+/* Details panels open with a settle, marker rotates. */
+details summary { transition-property: color; transition-duration: 160ms; }
+details summary:hover { color: var(--danger); }
+details[open ] > *:not(summary) {
+  animation: rise-in 420ms var(--ease-out) both;
+}
+.stale-banner, .score-warning, .banner {
+  animation: rise-in 420ms var(--spring-soft) both;
+}
+.status:not(:empty) { animation: rise-in 360ms var(--ease-out) both; }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
